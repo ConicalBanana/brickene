@@ -1291,6 +1291,12 @@
       }
     });
 
+    dom.nodeContainer.addEventListener("click", (event) => {
+      if (event.target.closest(".node-control")) {
+        event.stopPropagation();
+      }
+    });
+
     dom.nodeContainer.addEventListener("change", (event) => {
       if (event.target.closest(".node-port-select")) {
         handlePortAssignmentChange(event);

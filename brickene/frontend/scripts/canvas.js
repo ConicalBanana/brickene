@@ -571,11 +571,33 @@
 
   // Create a node at the hovered port (if any) and auto-connect it, or fall
   // back to placing it at the viewport centre.
+  function getNextPeriodNumber() {
+    const graph = frontend.getGraphState();
+    const periodCounts = new Map();
+
+    for (const node of graph.nodes) {
+      if (node.periodNumber === null || node.periodNumber === undefined) continue;
+      const num = Number(node.periodNumber);
+      if (!Number.isFinite(num) || num <= 0) continue;
+      periodCounts.set(num, (periodCounts.get(num) || 0) + 1);
+    }
+
+    let candidate = 1;
+    while ((periodCounts.get(candidate) || 0) >= 2) {
+      candidate += 1;
+    }
+    return String(candidate);
+  }
+
   function createNodeAtViewportCenter(brickId) {
     const center = getViewportCenterClientPoint();
     if (center) {
       const world = frontend.clientToWorldPoint(center.x, center.y);
-      const node = frontend.createNodeAt(world.x, world.y, { brickId });
+      const nodeConfig = { brickId };
+      if (String(brickId) === "902") {
+        nodeConfig.periodNumber = getNextPeriodNumber();
+      }
+      const node = frontend.createNodeAt(world.x, world.y, nodeConfig);
       frontend.setCanvasMessage(`Node ${node.id} (${node.brickName}) created.`);
     }
   }
@@ -590,10 +612,14 @@
     if (sourceNode && sourceSlot) {
       const sourceSide = frontend.getEffectiveSlotSide(sourceNode, sourceSlot);
       const direction = sourceSide === "left" ? -1 : 1;
+      const nodeConfig = { brickId };
+      if (String(brickId) === "902") {
+        nodeConfig.periodNumber = getNextPeriodNumber();
+      }
       const newNode = frontend.createNodeAt(
         sourceNode.x + direction * frontend.config.nodeSize.width * 0.7,
         sourceNode.y,
-        { brickId },
+        nodeConfig,
       );
 
       let connectMessage = "";
@@ -646,10 +672,14 @@
 
   function createNodeAtContextTarget(brickId = null) {
     const ui = frontend.getUiState();
+    const nodeConfig = brickId ? { brickId } : {};
+    if (brickId && String(brickId) === "902") {
+      nodeConfig.periodNumber = getNextPeriodNumber();
+    }
     const node = frontend.createNodeAt(
       ui.canvasContextTarget.x,
       ui.canvasContextTarget.y,
-      brickId ? { brickId } : {},
+      nodeConfig,
     );
 
     frontend.setCanvasMessage(
@@ -912,7 +942,11 @@
         return false;
       }
 
-      const newNode = frontend.createNodeAt(targetWorld.x, targetWorld.y, { brickId: candidate.id });
+      const nodeConfig = { brickId: candidate.id };
+      if (String(candidate.id) === "902") {
+        nodeConfig.periodNumber = getNextPeriodNumber();
+      }
+      const newNode = frontend.createNodeAt(targetWorld.x, targetWorld.y, nodeConfig);
       frontend.setCanvasMessage(
         `Node ${newNode.id} (${newNode.brickName}) created at (${Math.round(newNode.x)}, ${Math.round(newNode.y)}).`,
       );
@@ -931,10 +965,14 @@
 
     const sourceSide = frontend.getEffectiveSlotSide(sourceNode, sourceSlot);
     const direction = sourceSide === "left" ? -1 : 1;
+    const nodeConfig = { brickId: candidate.id };
+    if (String(candidate.id) === "902") {
+      nodeConfig.periodNumber = getNextPeriodNumber();
+    }
     const newNode = frontend.createNodeAt(
       sourceNode.x + direction * frontend.config.nodeSize.width * 0.7,
       sourceNode.y,
-      { brickId: candidate.id },
+      nodeConfig,
     );
 
     const desiredSides = sourceSide === "left"
@@ -1849,7 +1887,9 @@
         return;
       }
 
-      if (!event.shiftKey) {
+      // Keep the current selection when clicking on node controls (e.g.
+      // the period-number input) that sit outside the selection surface.
+      if (!event.shiftKey && !event.target.closest(".node-component")) {
         frontend.clearSelection();
       }
       beginMarqueeSelection(event);

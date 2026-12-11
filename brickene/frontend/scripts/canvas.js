@@ -824,6 +824,20 @@
     renderPortCommandCandidates();
   }
 
+  function refreshNodeCatalogMenus() {
+    const source = activePortCommand?.sourcePort;
+    if (source && !frontend.findPortSlot(source.nodeId, source.slotId)) {
+      closePortCommandPanel({ restoreFocus: true });
+    } else {
+      refreshPortCommandCandidates({ preserveSelection: true });
+    }
+
+    if (dom.canvasContextMenu.classList.contains("is-open")) {
+      const input = dom.canvasNodeCategoryMenu?.querySelector(".context-portal-query-input");
+      renderCanvasNodeMenuCandidates(input?.value || "", { preserveSelection: true });
+    }
+  }
+
   function positionPortCommandPanel(portReference) {
     if (!dom.portCommandPanel) {
       return;
@@ -1887,6 +1901,7 @@
   frontend.beginNodeDrag = beginNodeDrag;
   frontend.beginMarqueeSelection = beginMarqueeSelection;
   frontend.endComponentInteraction = endComponentInteraction;
+  frontend.cancelActiveInteraction = cancelActiveInteraction;
   frontend.cancelCanvasPan = cancelCanvasPan;
   frontend.handleCanvasWheel = handleCanvasWheel;
   frontend.zoomCanvasFromViewportCenter = zoomCanvasFromViewportCenter;
@@ -1896,5 +1911,6 @@
   frontend.setInteractionGuard = setInteractionGuard;
   frontend.prepareCanvasContextMenu = prepareCanvasContextMenu;
   frontend.resetContextMenuPortals = resetContextMenuPortals;
+  frontend.refreshNodeCatalogMenus = refreshNodeCatalogMenus;
   frontend.bootstrap = bootstrap;
 })();

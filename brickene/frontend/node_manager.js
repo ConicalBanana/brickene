@@ -72,6 +72,7 @@
 
     try {
       const response = await fetch(`${brickApiUrl}`, {
+        cache: "no-store",
         headers: { Accept: "application/json" },
       });
       const body = await response.json().catch(() => ({}));
@@ -521,10 +522,12 @@
         return;
       }
 
-      const actionLabel = ["brick-definition-updated", "template-definition-updated"].includes(data.type)
-        ? "Updated" : "Saved";
-      const id = data.definition?.id || "?";
-      setStatus(`${actionLabel}: ${id}.`, { success: true });
+      const isUpdate = ["brick-definition-updated", "template-definition-updated"].includes(data.type);
+      const id = data.definition?.id;
+      if (isUpdate && id && (event.source === state.wizardWindow || event.source === state.templateWizardWindow)) {
+        window.BrickeneCatalogEvents.publish(brickApiUrl, id);
+      }
+      setStatus(`${isUpdate ? "Updated" : "Saved"}: ${id || "?"}.`, { success: true });
       loadBricks();
     });
   }

@@ -388,9 +388,10 @@
       const brickUrl = `${config.brickApiUrl.replace(/\/?$/, "/")}${encodeURIComponent(brickId)}`;
       const smilesUrl = `${config.brickApiUrl.replace(/\/?$/, "/")}${encodeURIComponent(brickId)}/smiles`;
 
+      const requestOptions = { cache: "no-store", headers: { Accept: "application/json" } };
       const [defResponse, smilesResponse] = await Promise.all([
-        fetch(brickUrl, { headers: { Accept: "application/json" } }),
-        fetch(smilesUrl, { headers: { Accept: "application/json" } }),
+        fetch(brickUrl, requestOptions),
+        fetch(smilesUrl, requestOptions),
       ]);
 
       const defBody = await defResponse.json().catch(() => ({}));

@@ -9,6 +9,9 @@
         ? renderApiUrl.replace(/\/graph\/render\/?$/, "/bricks")
         : "http://127.0.0.1:8765/bricks");
   })();
+  let serverDefinitions;
+  let refreshSequence = 0;
+  const pendingBrickIds = new Set();
 
   function readJsonSync(url) {
     const request = new XMLHttpRequest();
@@ -49,22 +52,38 @@
     }
   }
 
-  async function refreshBrickDefinitions() {
-    const response = await fetch(brickApiUrl, {
-      method: "GET",
-      headers: {
-        "Accept": "application/json",
-      },
-    });
-    const payload = await response.json().catch(() => ({}));
+  async function refreshBrickDefinitions(brickId) {
+    if (brickId) pendingBrickIds.add(brickId);
+    const requestId = ++refreshSequence;
 
-    if (!response.ok) {
-      throw new Error(payload.error || "Failed to load brick definitions.");
+    try {
+      const response = await fetch(brickApiUrl, {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (requestId !== refreshSequence) return frontend.brickDefinitions;
+      if (!response.ok || !Array.isArray(payload?.bricks)) {
+        throw new Error(payload?.error || "Failed to load brick definitions.");
+      }
+
+      const definitions = indexBrickDefinitions(normalizeBrickPayload(payload));
+      const localDefinitions = Object.fromEntries(Object.entries(frontend.brickDefinitions)
+        .filter(([id]) => !Object.hasOwn(serverDefinitions, id)));
+      const catalog = { ...localDefinitions, ...definitions };
+      if (frontend.applyBrickCatalog) {
+        frontend.applyBrickCatalog(catalog, pendingBrickIds, `${Date.now()}-${requestId}`);
+      } else {
+        frontend.brickDefinitions = catalog;
+      }
+      serverDefinitions = definitions;
+      pendingBrickIds.clear();
+      frontend.brickDefinitionsError = "";
+      return catalog;
+    } catch (error) {
+      if (requestId !== refreshSequence) return frontend.brickDefinitions;
+      throw error;
     }
-
-    const definitions = indexBrickDefinitions(normalizeBrickPayload(payload));
-    frontend.brickDefinitions = definitions;
-    return definitions;
   }
 
   async function storeBrickDefinition(definitionPayload) {
@@ -85,7 +104,8 @@
   }
 
   try {
-    frontend.brickDefinitions = loadBrickDefinitions();
+    serverDefinitions = loadBrickDefinitions();
+    frontend.brickDefinitions = serverDefinitions;
     frontend.refreshBrickDefinitions = refreshBrickDefinitions;
     frontend.storeBrickDefinition = storeBrickDefinition;
   } catch (error) {
@@ -95,4 +115,10 @@
       ? error.message
       : "Failed to load brick definitions.";
   }
+
+  window.BrickeneCatalogEvents.subscribe(brickApiUrl, (brickId) => {
+    void refreshBrickDefinitions(brickId).catch((error) => {
+      frontend.setCanvasMessage?.(error instanceof Error ? error.message : "Failed to refresh brick definitions.");
+    });
+  });
 })();

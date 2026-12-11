@@ -22,6 +22,7 @@
   const brickImageSizeRequests = new Map();
   const brickImageLayoutCache = new Map();
   const brickImageLayoutRequests = new Map();
+  const brickAssetRevisions = new Map();
   let brickCatalog = [];
   let brickDefinitionsById = {};
   let brickIdByName = new Map();
@@ -61,10 +62,13 @@
     const brickApiBaseUrl = String(
       config?.brickApiUrl || "http://127.0.0.1:8765/bricks",
     ).replace(/\/?$/, "/");
-    return new URL(
+    const url = new URL(
       `${encodeURIComponent(String(brickId))}/${assetName}`,
       brickApiBaseUrl,
-    ).toString();
+    );
+    const revision = brickAssetRevisions.get(String(brickId));
+    if (revision) url.searchParams.set("revision", revision);
+    return url.toString();
   }
 
   function compareBrickDefinitions(left, right) {
@@ -119,6 +123,69 @@
     frontend.brickDefinitions = nextDefinitions;
     rebuildBrickCatalog(nextDefinitions);
     return getBrickDefinition(definition.id, { allowDefault: false });
+  }
+
+  function applyBrickCatalog(definitions, updatedIds, revision) {
+    const changedIds = new Set(updatedIds);
+    for (const [id, definition] of Object.entries(definitions)) {
+      if (JSON.stringify(definition) !== JSON.stringify(frontend.brickDefinitions[id])) {
+        changedIds.add(id);
+      }
+    }
+    for (const id of changedIds) {
+      const previous = brickDefinitionsById[id];
+      brickImageSizeCache.delete(previous?.imageSrc);
+      brickImageSizeRequests.delete(previous?.imageSrc);
+      brickImageLayoutCache.delete(previous?.imageLayoutSrc);
+      brickImageLayoutRequests.delete(previous?.imageLayoutSrc);
+      brickAssetRevisions.set(id, revision);
+    }
+
+    frontend.brickDefinitions = definitions;
+    rebuildBrickCatalog(definitions);
+
+    const graph = frontend.getGraphState();
+    const refreshedNodes = new Map();
+    for (const node of graph.nodes) {
+      if (changedIds.has(node.brickId) && Object.hasOwn(definitions, node.brickId)) {
+        refreshedNodes.set(node.id, buildNode(node));
+      }
+    }
+    const removedEdgeIds = new Set();
+    if (refreshedNodes.size) {
+      frontend.cancelActiveInteraction?.();
+      for (const edge of graph.edges) {
+        if ([edge.from, edge.to].some(({ nodeId, slotId }) => (
+          refreshedNodes.has(nodeId)
+          && !refreshedNodes.get(nodeId).portSlots.some((slot) => slot.id === slotId)
+        ))) {
+          removedEdgeIds.add(edge.id);
+        }
+      }
+      graph.edges = graph.edges.filter((edge) => !removedEdgeIds.has(edge.id));
+      graph.nodes = graph.nodes.map((node) => {
+        const refreshed = refreshedNodes.get(node.id) || node;
+        if (!refreshed.portSlots.some((slot) => removedEdgeIds.has(slot.edgeId))) return refreshed;
+
+        return {
+          ...refreshed,
+          portSlots: refreshed.portSlots.map((slot) => (
+            removedEdgeIds.has(slot.edgeId) ? { ...slot, edgeId: null } : slot
+          )),
+        };
+      });
+      const ui = frontend.getUiState();
+      removedEdgeIds.forEach((id) => ui.selectedEdgeIds.delete(id));
+      if (removedEdgeIds.has(ui.activeEdgeContextId)) frontend.closeEdgeContextMenu();
+      if (ui.hoveredPort && !findPortSlot(ui.hoveredPort.nodeId, ui.hoveredPort.slotId)) ui.hoveredPort = null;
+
+      renderNodes();
+      frontend.notifyGraphChanged({ reason: "brick-catalog-updated" });
+    }
+    frontend.refreshNodeCatalogMenus?.();
+    frontend.setCanvasMessage(removedEdgeIds.size
+      ? `Node catalog refreshed. ${removedEdgeIds.size} line(s) removed because their ports no longer exist.`
+      : "Node catalog refreshed.");
   }
 
   rebuildBrickCatalog();
@@ -243,13 +310,11 @@
           height: DEFAULT_NODE_IMAGE_SOURCE_HEIGHT,
         });
       }, { once: true });
-    })
-      .then((size) => {
-        cacheBrickImageSize(imageSrc, size);
-      })
-      .finally(() => {
-        brickImageSizeRequests.delete(imageSrc);
-      });
+    }).then((size) => {
+      if (brickImageSizeRequests.get(imageSrc) !== request) return;
+      brickImageSizeRequests.delete(imageSrc);
+      cacheBrickImageSize(imageSrc, size);
+    });
 
     brickImageSizeRequests.set(imageSrc, request);
     image.src = imageSrc;
@@ -278,10 +343,9 @@
       .then((payload) => normalizeBrickImageLayout(payload))
       .catch(() => null)
       .then((layout) => {
-        cacheBrickImageLayout(imageLayoutSrc, layout);
-      })
-      .finally(() => {
+        if (brickImageLayoutRequests.get(imageLayoutSrc) !== request) return;
         brickImageLayoutRequests.delete(imageLayoutSrc);
+        cacheBrickImageLayout(imageLayoutSrc, layout);
       });
 
     brickImageLayoutRequests.set(imageLayoutSrc, request);
@@ -563,15 +627,34 @@
     return normalized;
   }
 
+  function refreshPortSlots(previousSlots, newSlots) {
+    const previousByPort = new Map(previousSlots
+      .filter((slot) => slot.actualPortId !== null)
+      .map((slot) => [slot.actualPortId, slot]));
+    let nextSlotId = previousSlots.reduce((next, slot) => Math.max(next, slot.id + 1), 0);
+
+    return newSlots.map((slot) => {
+      const previous = previousByPort.get(slot.actualPortId);
+      return previous
+        ? { ...slot, id: previous.id, edgeId: previous.edgeId }
+        : { ...slot, id: nextSlotId++ };
+    });
+  }
+
   function buildNode(nodeConfig) {
     const { brickDefinition, customConfigText, customConfigError } = resolveBrickDefinition(nodeConfig);
     const brickId = brickDefinition?.id || defaultBrickId;
     const defaultPortData = createPortSlotsFromDefinition(brickDefinition);
-    const portPool = nodeConfig.portPool?.map((portOption) => ({ ...portOption })) ?? defaultPortData.portPool;
-    const portSlots = nodeConfig.portSlots?.map((slot) => ({
-      ...slot,
-      side: isDirectionalBrickDefinition(brickDefinition) ? slot.side || null : null,
-    })) ?? defaultPortData.portSlots;
+    const refreshPorts = brickAssetRevisions.has(brickId) && nodeConfig.portSlots;
+    const portPool = refreshPorts
+      ? defaultPortData.portPool
+      : nodeConfig.portPool?.map((portOption) => ({ ...portOption })) ?? defaultPortData.portPool;
+    const portSlots = refreshPorts
+      ? refreshPortSlots(nodeConfig.portSlots, defaultPortData.portSlots)
+      : nodeConfig.portSlots?.map((slot) => ({
+        ...slot,
+        side: isDirectionalBrickDefinition(brickDefinition) ? slot.side || null : null,
+      })) ?? defaultPortData.portSlots;
 
     return {
       ...nodeConfig,
@@ -1612,6 +1695,7 @@
   frontend.createNode = createNode;
   frontend.createNodeAt = createNodeAt;
   frontend.registerBrickDefinition = registerBrickDefinition;
+  frontend.applyBrickCatalog = applyBrickCatalog;
   frontend.createUserDefinedNodeAtViewportCenter = createUserDefinedNodeAtViewportCenter;
   frontend.deleteNode = deleteNode;
 

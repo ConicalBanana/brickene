@@ -157,6 +157,7 @@
     try {
       const baseUrl = String(config.brickApiUrl || "http://127.0.0.1:8765/bricks").replace(/\/?$/, "/");
       const response = await fetch(`${baseUrl}${encodeURIComponent(templateId)}`, {
+        cache: "no-store",
         headers: { Accept: "application/json" },
       });
       const body = await response.json().catch(() => ({}));

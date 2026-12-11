@@ -3,6 +3,7 @@
   const { config, dom } = frontend;
   const FILE_EXTENSION = ".brickene";
   const PASTE_NUDGE_PX = 32;
+  let templateWizardWindow;
   const history = {
     snapshots: [],
     index: -1,
@@ -278,6 +279,10 @@
       throw new Error("Clipboard selection does not contain any nodes to paste.");
     }
 
+    const periodOffset = options.offsetPeriodNumbers ? graph.nodes.reduce((max, node) => {
+      const number = BigInt(node.periodNumber ?? "0");
+      return number > max ? number : max;
+    }, 0n) : 0n;
     const anchorPoint = options.atPoint || getCanvasViewportCenter();
     const importedBounds = buildNodePositionBounds(importedNodes);
     const importedCenter = importedBounds
@@ -294,36 +299,35 @@
       }
       : { x: pasteNudge, y: pasteNudge };
     const nodeIdMap = new Map();
-    const pastedNodes = importedNodes.map((node) => {
-      const nextNodeId = graph.nextNodeId;
+    const pastedNodes = importedNodes.map((node, index) => {
+      const nextNodeId = graph.nextNodeId + index;
 
-      graph.nextNodeId += 1;
       nodeIdMap.set(node.id, nextNodeId);
       return {
         ...node,
         id: nextNodeId,
         x: node.x + offset.x,
         y: node.y + offset.y,
+        periodNumber: periodOffset && node.periodNumber
+          ? String(BigInt(node.periodNumber) + periodOffset)
+          : node.periodNumber,
         portSlots: node.portSlots.map((slot) => ({ ...slot, edgeId: null })),
       };
     });
     const pastedNodesById = new Map(pastedNodes.map((node) => [node.id, node]));
-    const remappedEdges = normalizedSnapshot.edges.map((edgeState) => {
-      const nextEdgeId = graph.nextEdgeId;
-
-      graph.nextEdgeId += 1;
-      return {
-        id: nextEdgeId,
-        startNode: nodeIdMap.get(Number(edgeState.startNode ?? edgeState.from?.nodeId)),
-        startPort: Number(edgeState.startPort ?? edgeState.from?.slotId),
-        endNode: nodeIdMap.get(Number(edgeState.endNode ?? edgeState.to?.nodeId)),
-        endPort: Number(edgeState.endPort ?? edgeState.to?.slotId),
-      };
-    });
+    const remappedEdges = normalizedSnapshot.edges.map((edgeState, index) => ({
+      id: graph.nextEdgeId + index,
+      startNode: nodeIdMap.get(Number(edgeState.startNode ?? edgeState.from?.nodeId)),
+      startPort: Number(edgeState.startPort ?? edgeState.from?.slotId),
+      endNode: nodeIdMap.get(Number(edgeState.endNode ?? edgeState.to?.nodeId)),
+      endPort: Number(edgeState.endPort ?? edgeState.to?.slotId),
+    }));
     const pastedEdges = normalizeImportedEdges(remappedEdges, pastedNodesById);
 
     graph.nodes = [...graph.nodes, ...pastedNodes];
     graph.edges = [...graph.edges, ...pastedEdges];
+    graph.nextNodeId += pastedNodes.length;
+    graph.nextEdgeId += remappedEdges.length;
     ui.selectedNodeIds = new Set(pastedNodes.map((node) => node.id));
     ui.selectedEdgeIds = new Set(pastedEdges.map((edge) => edge.id));
     frontend.closeAllContextMenus();
@@ -334,6 +338,24 @@
       nodeCount: pastedNodes.length,
       edgeCount: pastedEdges.length,
     };
+  }
+
+  function instantiateTemplate(definition, atPoint) {
+    try {
+      if (!definition?.template_graph) throw new Error("Template has no graph to paste.");
+
+      const result = pasteSelectionSnapshot(definition.template_graph, {
+        atPoint,
+        offsetPeriodNumbers: true,
+      });
+      frontend.setCanvasMessage(
+        `Template "${definition.name}" pasted (${result.nodeCount} nodes, ${result.edgeCount} edges).`,
+      );
+      return true;
+    } catch (error) {
+      frontend.setCanvasMessage(error instanceof Error ? error.message : "Failed to paste template graph.");
+      return false;
+    }
   }
 
   async function pasteSelection() {
@@ -420,6 +442,9 @@
       const startNode = nodesById.get(startNodeId);
       const endNode = nodesById.get(endNodeId);
 
+      if (startNodeId === endNodeId) {
+        throw new Error("A node cannot connect to itself.");
+      }
       if (!startNode || !endNode) {
         return;
       }
@@ -589,8 +614,18 @@
       return true;
     }
 
+    templateWizardWindow = wizardWindow;
     frontend.setCanvasMessage("Template wizard opened in a separate window.");
     return true;
+  }
+
+  function handleTemplateWizardMessage(event) {
+    if (event.origin !== window.location.origin || event.source !== templateWizardWindow) return;
+
+    const message = event.data;
+    if (message?.source === "brickene-template-wizard" && message.type === "apply-template-definition") {
+      instantiateTemplate(message.definition);
+    }
   }
 
   const editCommands = new Map([
@@ -743,6 +778,7 @@
   frontend.copyGraphAsSmiles = copyGraphAsSmiles;
   frontend.pasteSelection = pasteSelection;
   frontend.pasteSelectionSnapshot = pasteSelectionSnapshot;
+  frontend.instantiateTemplate = instantiateTemplate;
   frontend.undo = undo;
   frontend.redo = redo;
 
@@ -797,4 +833,5 @@
 
   bindHistoryEvents();
   bindPersistenceEvents();
+  window.addEventListener("message", handleTemplateWizardMessage);
 })();

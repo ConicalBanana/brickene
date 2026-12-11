@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from playwright.sync_api import Frame, Page, expect
+from playwright.sync_api import Error, Frame, Page, expect
 
 FRONTEND_BASE = "http://127.0.0.1:8081"
 SMALL_PAGE = f"{FRONTEND_BASE}/iframe-example-small.html"
@@ -441,6 +441,66 @@ def test_drag_second_edge_from_node_with_an_existing_edge(page: Page, embedded: 
     occupied.click(timeout=3000)
     expect(frame.locator("#menu-state-copy")).to_contain_text("already occupied")
     expect(canvas).not_to_have_class(re.compile(r"\bis-interacting\b"))
+
+
+def test_edge_drag_rejects_other_port_on_same_node(page: Page):
+    """Dragging between two ports of one node must not create an edge."""
+    page.goto(EDITOR_PAGE, wait_until="networkidle")
+    page.evaluate("""() => {
+      window.BrickeneFrontend.createNodeAt(430, 180, { brickId: '30' });
+    }""")
+    source = page.locator('.node-port[data-node-id="1"][data-slot-id="0"]')
+    target = page.locator('.node-port[data-node-id="1"][data-slot-id="1"]')
+    source.hover(timeout=3000)
+    page.mouse.down()
+    box = target.bounding_box()
+    assert box is not None
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=8)
+    expect(target).not_to_have_class(re.compile(r"\bis-hover-target\b"))
+    page.mouse.up()
+
+    expect(page.locator("#menu-state-copy")).to_have_text(
+        "A node cannot connect to itself."
+    )
+    assert page.evaluate("() => window.BrickeneFrontend.exportGraphState().edges") == []
+
+
+def test_self_connection_rejection_preserves_existing_graph(page: Page):
+    """Retargeting, import, and paste must preserve the graph on rejection."""
+    page.goto(EDITOR_PAGE, wait_until="networkidle")
+    snapshot = page.evaluate("""() => {
+      const frontend = window.BrickeneFrontend;
+      const first = frontend.createNodeAt(430, 180, { brickId: '30' });
+      const second = frontend.createNodeAt(810, 200, { brickId: '39' });
+      frontend.createEdgeBetweenPorts(
+        { nodeId: first.id, slotId: 0 }, { nodeId: second.id, slotId: 0 },
+      );
+      return frontend.exportGraphState();
+    }""")
+    [edge] = snapshot["edges"]
+    result = page.evaluate(
+        """edge => window.BrickeneFrontend.retargetEdgeDestination(
+          edge.id, { nodeId: edge.startNode, slotId: 1 },
+        )""",
+        edge,
+    )
+    assert result == {"success": False, "message": "A node cannot connect to itself."}
+
+    invalid = {
+        **snapshot,
+        "edges": [{**edge, "endNode": edge["startNode"], "endPort": 1}],
+    }
+    for method in ("importGraphState", "pasteSelectionSnapshot"):
+        with pytest.raises(Error, match=r"A node cannot connect to itself\."):
+            page.evaluate(
+                "([method, graph]) => window.BrickeneFrontend[method](graph)",
+                [method, invalid],
+            )
+    assert page.evaluate("""() => {
+      const frontend = window.BrickeneFrontend;
+      const { nextNodeId, nextEdgeId } = frontend.getGraphState();
+      return [frontend.exportGraphState(), nextNodeId, nextEdgeId];
+    }""") == [snapshot, 3, 2]
 
 
 # ---------------------------------------------------------------------------

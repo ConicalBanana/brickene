@@ -835,6 +835,7 @@
     }
 
     const isHoverTarget = ui.componentInteraction?.type === "edge-drag"
+      && ui.componentInteraction.sourceNodeId !== node.id
       && ui.componentInteraction.hoverPort?.nodeId === node.id
       && ui.componentInteraction.hoverPort?.slotId === slot.id;
     const isConnectedToSelectedEdge = slot.edgeId !== null && ui.selectedEdgeIds.has(slot.edgeId);

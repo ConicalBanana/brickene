@@ -1,0 +1,61 @@
+name: build
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: poetry.lock
+
+      - name: Install dependencies
+        run: |
+          python -m pip install 'poetry==2.4.1'
+          poetry env use python
+          poetry install --no-interaction
+          poetry run python -m pip install 'httpx==0.28.1' 'playwright==1.65.3'
+
+      - name: Build wheel and source distribution
+        run: poetry build
+
+      - name: Report Python style checks
+        continue-on-error: true
+        run: make check-codestyle
+
+      - name: Install Chromium and native libraries
+        run: |
+          poetry run python -m playwright install --with-deps chromium
+          sudo apt-get install -y libcairo2
+
+      - name: Run backend and browser tests
+        run: |
+          poetry run python tests/seed_ci_catalog.py db.sqlite3
+          poetry run python -m brickene > backend.log 2>&1 &
+          backend_pid=$!
+          python -m http.server 8081 --bind 127.0.0.1 --directory brickene/frontend > frontend.log 2>&1 &
+          frontend_pid=$!
+          trap 'kill "$backend_pid" "$frontend_pid" 2>/dev/null || true' EXIT
+
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:8765/health > /dev/null 2>&1 && \
+               curl -fsS http://127.0.0.1:8081/index.html > /dev/null 2>&1; then
+              poetry run pytest -c pyproject.toml --cov=brickene --cov-report=term-missing tests/
+              exit
+            fi
+            sleep 1
+          done
+          cat backend.log frontend.log
+          exit 1

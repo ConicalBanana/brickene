@@ -354,3 +354,97 @@ class TestTemplateInsertion:
         graph = page.evaluate("() => window.BrickeneFrontend.exportGraphState()")
         assert len(graph["nodes"]) == 2, graph
         assert len(graph["edges"]) == 1, graph
+
+    @pytest.mark.parametrize(
+        ("existing", "expected", "use_context_menu"),
+        [
+            ([], ["1", "1", "3", "3"], False),
+            ([1, 1, 2, 2], ["3", "3", "5", "5"], False),
+            ([2, 2, 7, 7], ["8", "8", "10", "10"], True),
+        ],
+        ids=["empty-canvas", "numbered-canvas", "sparse-numbers-from-context-menu"],
+    )
+    def test_template_periods_advance_by_largest_canvas_number(
+        self, page: Page, existing: list[int], expected: list[str], use_context_menu: bool
+    ) -> None:
+        """The insertion preserves pairs and gaps without changing the template."""
+
+        page.goto(EDITOR_PAGE, wait_until="networkidle")
+        page.evaluate(
+            """existing => {
+              const frontend = window.BrickeneFrontend;
+              const buildGraph = (numbers) => ({
+                version: 1,
+                nodes: numbers.map((periodNumber, index) => ({
+                  id: index + 1, nodeTypeId: '902', periodNumber,
+                  position: { x: 350 + index * 90, y: 160 },
+                  portConfiguration: [],
+                })),
+                edges: [],
+              });
+              frontend.importGraphState(buildGraph(existing));
+              frontend.registerBrickDefinition({
+                id: 'period-template-test', name: 'Numbered Period Template', alias: [],
+                brick_type: 'TEMPLATE', nodes: [], edges: [],
+                template_graph: buildGraph([1, 1, 3, 3]),
+              });
+            }""",
+            existing,
+        )
+
+        canvas = page.locator("#canvas-viewport")
+        if use_context_menu:
+            canvas.click(button="right", position={"x": 660, "y": 400})
+            page.locator("#canvas-node-portal-trigger").hover()
+            query = page.get_by_role("searchbox", name="Canvas node query")
+        else:
+            canvas.click(position={"x": 660, "y": 400})
+            page.keyboard.press("Shift+Q")
+            query = page.locator("#port-command-input")
+
+        query.fill("Numbered Period Template")
+        query.press("Enter")
+
+        periods = page.evaluate("""() => {
+          const frontend = window.BrickeneFrontend;
+          return {
+            canvas: frontend.exportGraphState().nodes.map(node => node.periodNumber),
+            template: frontend.brickDefinitions['period-template-test']
+              .template_graph.nodes.map(node => node.periodNumber),
+          };
+        }""")
+        assert periods["canvas"] == [str(number) for number in existing] + expected
+        assert periods["template"] == [1, 1, 3, 3]
+
+    def test_send_template_from_wizard_offsets_periods(self, page: Page) -> None:
+        """Sending a template directly uses the next range on the destination."""
+
+        page.goto(EDITOR_PAGE, wait_until="networkidle")
+        page.evaluate("""() => {
+          const frontend = window.BrickeneFrontend;
+          for (const [index, periodNumber] of [1, 1, 2, 2].entries()) {
+            frontend.createNodeAt(350 + index * 90, 160, { brickId: '902', periodNumber });
+          }
+        }""")
+        page.locator(".menu-button[data-menu='node']").dispatch_event("click")
+        with page.expect_popup() as popup:
+            page.locator("#submenu-content .submenu-pill").get_by_text(
+                "Template wizard", exact=True
+            ).click()
+
+        wizard = popup.value
+        wizard.wait_for_load_state("networkidle")
+        wizard.locator("#template-name").fill("Period Template From Wizard")
+        wizard.evaluate("""() => {
+          const frontend = window.BrickeneFrontend;
+          frontend.createNodeAt(400, 160, { brickId: '902', periodNumber: 1 });
+          frontend.createNodeAt(500, 160, { brickId: '902', periodNumber: 1 });
+        }""")
+        wizard.locator("#template-wizard-send").click()
+
+        expect(page.locator("#menu-state-copy")).to_contain_text(
+            'Template "Period Template From Wizard" pasted'
+        )
+        periods = page.evaluate("""() => window.BrickeneFrontend.exportGraphState()
+          .nodes.map(node => node.periodNumber)""")
+        assert periods == ["1", "1", "2", "2", "3", "3"]

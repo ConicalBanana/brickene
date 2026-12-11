@@ -916,32 +916,9 @@
     }
 
     if (candidate.definition?.brick_type === "TEMPLATE") {
-      const templateGraph = candidate.definition?.template_graph;
-
-      if (!templateGraph) {
-        frontend.setCanvasMessage("Template has no graph to paste.");
-        closePortCommandPanel({ restoreFocus: true });
-        return false;
-      }
-
-      try {
-        const targetWorld = activePortCommand.targetWorld || undefined;
-        const result = frontend.pasteSelectionSnapshot(
-          templateGraph,
-          targetWorld ? { atPoint: targetWorld } : {},
-        );
-
-        frontend.setCanvasMessage(
-          `Template "${candidate.definition.name}" pasted (${result.nodeCount} nodes, ${result.edgeCount} edges).`,
-        );
-      } catch (_error) {
-        frontend.setCanvasMessage("Failed to paste template graph.");
-        closePortCommandPanel({ restoreFocus: true });
-        return false;
-      }
-
+      const inserted = frontend.instantiateTemplate(candidate.definition, activePortCommand.targetWorld);
       closePortCommandPanel({ restoreFocus: true });
-      return true;
+      return inserted;
     }
 
     const sourcePort = activePortCommand.sourcePort;
@@ -1224,10 +1201,15 @@
       return false;
     }
 
-    createNodeAtContextTarget(candidate.id);
+    let created = true;
+    if (candidate.definition?.brick_type === "TEMPLATE") {
+      created = frontend.instantiateTemplate(candidate.definition, frontend.getUiState().canvasContextTarget);
+    } else {
+      createNodeAtContextTarget(candidate.id);
+    }
     frontend.closeAllContextMenus();
     dom.canvasViewport.focus({ preventScroll: true });
-    return true;
+    return created;
   }
 
   function renderCanvasNodeMenuCandidates(query = "", options = {}) {

@@ -723,6 +723,52 @@ def test_render_server_render_endpoint_returns_svg(
     assert b"<svg" in payload
 
 
+@pytest.mark.parametrize(
+    ("method", "path", "nested"),
+    [
+        ("POST", "/graph/render", False),
+        ("POST", "/graph/smiles", True),
+        ("POST", "/bricks", False),
+        ("PUT", "/bricks/user-1", True),
+    ],
+)
+def test_server_rejects_self_connections(
+    tmp_path: Path, method: str, path: str, nested: bool
+) -> None:
+    """Graph and template endpoints reject edges between ports of one node."""
+
+    graph = build_simple_payload()
+    graph["nodes"][0]["portConfiguration"].append({"slotId": 1, "actualPortId": "2"})
+    graph["edges"] = [
+        {
+            "id": 1,
+            "from": {"nodeId": 1, "slotId": 0},
+            "to": {"nodeId": "1", "slotId": 1},
+        }
+        if nested
+        else {"id": 1, "startNode": 1, "startPort": 0, "endNode": 1, "endPort": 1}
+    ]
+    payload = graph
+    if path.startswith("/bricks"):
+        payload = {
+            "definition": {
+                "name": "Self-connected template",
+                "brick_type": "TEMPLATE",
+                "template_graph": graph,
+            }
+        }
+
+    app = create_app(
+        brick_db_path=tmp_path / "system.sqlite3",
+        user_brick_db_path=tmp_path / "user.sqlite3",
+    )
+    with TestClient(app) as client:
+        response = client.request(method, path, json=payload)
+        assert response.status_code == 400
+        assert response.json() == {"error": "A node cannot connect to itself."}
+        assert client.get("/bricks").json() == {"bricks": []}
+
+
 def test_runtime_store_migrates_legacy_user_bricks_to_user_database(
     tmp_path: Path,
 ) -> None:

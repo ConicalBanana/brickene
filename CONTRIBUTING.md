@@ -2,7 +2,7 @@
 
 ## Dependencies
 
-First of all, you need to install `python3.8` or higher. We recommend create a new [conda](https://docs.conda.io/en/latest/) and python3.10 for this project.
+Install Python 3.11. We recommend creating a [Conda](https://docs.conda.io/en/latest/) environment for the project.
 
 Create your conda environment, and then activate it:
 

@@ -28,6 +28,9 @@ class BrickGraph(nx.Graph):
                 are normalized into a node-id keyed ``ports`` mapping.
         """
 
+        if u_of_edge is v_of_edge:
+            raise ValueError("A node cannot connect to itself.")
+
         left_port = attr.pop("left_port", attr.pop("port_u", None))
         right_port = attr.pop("right_port", attr.pop("port_v", None))
 

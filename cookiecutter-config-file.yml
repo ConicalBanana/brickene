@@ -5,7 +5,7 @@ default_context:
   project_description: "brickene – A flow-graph based visual builder for block-assembled organic molecules."
   organization: "none"
   license: "MIT"
-  minimal_python_version: 3.9
+  minimal_python_version: '3.11'
   github_name: "ConicalBanana"
   email: "zhichen_xu@outlook.com"
   version: "0.1.0"

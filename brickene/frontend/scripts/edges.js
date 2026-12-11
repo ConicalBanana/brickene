@@ -444,8 +444,8 @@
   }
 
   function canConnectPorts(sourcePort, targetPort) {
-    if (sourcePort.nodeId === targetPort.nodeId && sourcePort.slotId === targetPort.slotId) {
-      return { success: false, message: "Choose a different port." };
+    if (sourcePort.nodeId === targetPort.nodeId) {
+      return { success: false, message: "A node cannot connect to itself." };
     }
 
     const sourceSlot = frontend.findPortSlot(sourcePort.nodeId, sourcePort.slotId);

@@ -4,7 +4,7 @@ This guide provides detailed instructions for installing brickene in different e
 
 ## System Requirements
 
-- Python 3.9 or higher
+- Python 3.11
 - pip or Poetry package manager
 
 ## Standard Installation

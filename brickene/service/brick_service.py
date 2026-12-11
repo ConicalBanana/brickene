@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from brickene.dto.frontend_payload import EdgeState
 from brickene.model.brick import Atom, BrickNode, BrickType, Port
 from brickene.repository.brick_repository import RuntimeBrickStore
 
@@ -197,6 +198,11 @@ def normalize_brick_definition(payload: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(
                 "TEMPLATE definition must include a template_graph object."
             )
+        template_edges = template_graph.get("edges")
+        if isinstance(template_edges, list):
+            for edge in template_edges:
+                if isinstance(edge, dict):
+                    EdgeState.reject_serialized_self_connection(edge)
         return {
             "name": str(definition_payload.get("name") or "New Template").strip()
             or "New Template",

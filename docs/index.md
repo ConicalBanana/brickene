@@ -22,7 +22,7 @@ hero:
 features:
 
 - title: 🎯 Modern Python Development
-  details: Built with Python 3.9+ and Poetry for robust dependency management and seamless package publishing.
+  details: Built with Python 3.11 and Poetry for robust dependency management and seamless package publishing.
 - title: 🔧 Comprehensive Tooling
   details: Integrated with ruff, pre-commit, pytest, and other essential tools for quality code and efficient development.
 - title: 🚀 CI/CD Ready

@@ -236,7 +236,12 @@
           }
 
           if (data.type === "brickene:loadGraphState") {
-            try { frontend.importGraphState(data.graph); } catch (_) {}
+            try {
+              frontend.importGraphState(data.graph);
+            } catch (error) {
+              frontend.setCanvasMessage(error instanceof Error ? error.message : "Failed to load graph state.");
+              return;
+            }
             // Refocus the canvas so keyboard shortcuts work without a manual click.
             frontend.dom.canvasViewport?.focus();
             return;

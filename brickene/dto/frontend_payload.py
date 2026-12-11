@@ -125,6 +125,42 @@ class EdgeState:
     end_slot_id: int
     bond_type: str | None
 
+    def __post_init__(self) -> None:
+        self._require_distinct_nodes(self.start_node_id, self.end_node_id)
+
+    @staticmethod
+    def _require_distinct_nodes(start_node_id: int, end_node_id: int) -> None:
+        if start_node_id == end_node_id:
+            raise ValueError("A node cannot connect to itself.")
+
+    @staticmethod
+    def _read_endpoint(
+        data: dict[str, Any], direct_key: str, nested_key: str, value_key: str
+    ) -> Any:
+        if direct_key in data:
+            return data[direct_key]
+        nested = data.get(nested_key)
+        if isinstance(nested, dict) and value_key in nested:
+            return nested[value_key]
+        raise ValueError(f"Edge state is missing {direct_key}.")
+
+    @classmethod
+    def _read_node_ids(cls, data: dict[str, Any]) -> tuple[int, int]:
+        return (
+            int(cls._read_endpoint(data, "startNode", "from", "nodeId")),
+            int(cls._read_endpoint(data, "endNode", "to", "nodeId")),
+        )
+
+    @classmethod
+    def reject_serialized_self_connection(cls, data: dict[str, Any]) -> None:
+        """Check node IDs while leaving other template edge fields untouched."""
+
+        try:
+            start_node_id, end_node_id = cls._read_node_ids(data)
+        except (OverflowError, TypeError, ValueError):
+            return
+        cls._require_distinct_nodes(start_node_id, end_node_id)
+
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> EdgeState:
         """Parse one edge state from a raw frontend dict.
@@ -140,24 +176,17 @@ class EdgeState:
             Parsed edge state.
 
         Raises:
-            ValueError: If a required edge endpoint field is absent.
+            ValueError: If an endpoint field is missing or both ends use the same node.
         """
 
-        def _read(direct_key: str, nested_key: str, value_key: str) -> Any:
-            if direct_key in data:
-                return data[direct_key]
-            nested = data.get(nested_key)
-            if isinstance(nested, dict) and value_key in nested:
-                return nested[value_key]
-            raise ValueError(f"Edge state is missing {direct_key}.")
-
+        start_node_id, end_node_id = cls._read_node_ids(data)
         bond_type_raw = data.get("bondType", data.get("bond_type"))
         return cls(
             id=int(data.get("id", 0)),
-            start_node_id=int(_read("startNode", "from", "nodeId")),
-            start_slot_id=int(_read("startPort", "from", "slotId")),
-            end_node_id=int(_read("endNode", "to", "nodeId")),
-            end_slot_id=int(_read("endPort", "to", "slotId")),
+            start_node_id=start_node_id,
+            start_slot_id=int(cls._read_endpoint(data, "startPort", "from", "slotId")),
+            end_node_id=end_node_id,
+            end_slot_id=int(cls._read_endpoint(data, "endPort", "to", "slotId")),
             bond_type=str(bond_type_raw).upper() if bond_type_raw is not None else None,
         )
 

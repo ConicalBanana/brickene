@@ -12,7 +12,7 @@ This package provides a set of tools to help you build robust Python application
 
 Before you begin, make sure you have:
 
-- Python 3.9 or higher installed
+- Python 3.11
 - pip or Poetry for package management
 - Basic knowledge of Python programming
 

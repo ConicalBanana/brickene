@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import pytest
 from rdkit import Chem
 
 from brickene.model.brick import BrickNode, BrickType
@@ -63,14 +64,24 @@ def test_network_to_smiles_connects_ports() -> None:
     assert canonical_smiles(network.to_smiles()) == canonical_smiles("CC")
 
 
+def test_network_rejects_self_connections() -> None:
+    """Connecting two ports of the same brick must leave the graph unchanged."""
+
+    node = BrickNode.from_smiles("[*:1]CC[*:2]")
+    network = BrickGraph()
+    network.add_node(node)
+
+    with pytest.raises(ValueError, match=r"A node cannot connect to itself\."):
+        network.add_edge(node, node, left_port=1, right_port=2)
+
+    assert network.number_of_edges() == 0
+
+
 def test_brick_node_round_trip_preserves_charged_aromatic_atoms() -> None:
     """Charged aromatic bricks should survive a BrickNode SMILES round-trip."""
 
-    raw_catalog = json.loads(
-        Path("brickene/frontend/assets/raw_brick_smiles.json").read_text(
-            encoding="utf-8"
-        )
-    )
+    fixture = Path(__file__).parent / "fixtures" / "ci_bricks.json"
+    raw_catalog = json.loads(fixture.read_text(encoding="utf-8"))
 
     for brick_name in ["BN-Py", "Boron subphthalocyanines"]:
         source_smiles = raw_catalog[brick_name]["smiles"]

@@ -255,5 +255,29 @@
     "command": "canvas.createNodeOnCanvas",
     "when": "canvasFocus && !canvasBusy",
     "args": { "brickId": "51" }
+  },
+  {
+    "key": "i",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "42" }
+  },
+  {
+    "key": "b",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "1000" }
+  },
+  {
+    "key": "e",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "33" }
+  },
+  {
+    "key": "v",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "32" }
   }
 ]

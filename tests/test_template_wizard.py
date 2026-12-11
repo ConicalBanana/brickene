@@ -289,7 +289,7 @@ class TestMainEditorTemplateWizardEntry:
         node_btn.dispatch_event("click")
         submenu = page.locator("#submenu-dropdown")
         expect(submenu).to_have_class(re.compile(r"is-open"), timeout=5000)
-        item = page.locator("#submenu-content .submenu-pill:has-text('Template wizard')")
+        item = page.get_by_role("menuitem", name="Template wizard", exact=True)
         expect(item).to_be_visible(timeout=3000)
 
 
@@ -337,7 +337,10 @@ class TestTemplateInsertion:
                             },
                         ],
                         edges: [
-                            { id: 1, startNode: 1, startPort: 0, endNode: 2, endPort: 0 },
+                            {
+                                id: 1, startNode: 1, startPort: 0,
+                                endNode: 2, endPort: 0,
+                            },
                         ],
                     },
                 });
@@ -365,7 +368,11 @@ class TestTemplateInsertion:
         ids=["empty-canvas", "numbered-canvas", "sparse-numbers-from-context-menu"],
     )
     def test_template_periods_advance_by_largest_canvas_number(
-        self, page: Page, existing: list[int], expected: list[str], use_context_menu: bool
+        self,
+        page: Page,
+        existing: list[int],
+        expected: list[str],
+        use_context_menu: bool,
     ) -> None:
         """The insertion preserves pairs and gaps without changing the template."""
 
@@ -377,7 +384,7 @@ class TestTemplateInsertion:
                 version: 1,
                 nodes: numbers.map((periodNumber, index) => ({
                   id: index + 1, nodeTypeId: '902', periodNumber,
-                  position: { x: 350 + index * 90, y: 160 },
+                  position: { x: 350 + index * 90, y: 70 },
                   portConfiguration: [],
                 })),
                 edges: [],
@@ -395,14 +402,14 @@ class TestTemplateInsertion:
         canvas = page.locator("#canvas-viewport")
         if use_context_menu:
             canvas.click(button="right", position={"x": 660, "y": 400})
-            page.locator("#canvas-node-portal-trigger").hover()
+            page.locator("#canvas-node-portal-trigger").hover(timeout=3000)
             query = page.get_by_role("searchbox", name="Canvas node query")
         else:
             canvas.click(position={"x": 660, "y": 400})
             page.keyboard.press("Shift+Q")
             query = page.locator("#port-command-input")
 
-        query.fill("Numbered Period Template")
+        query.fill("Numbered Period Template", timeout=3000)
         query.press("Enter")
 
         periods = page.evaluate("""() => {
@@ -423,14 +430,16 @@ class TestTemplateInsertion:
         page.evaluate("""() => {
           const frontend = window.BrickeneFrontend;
           for (const [index, periodNumber] of [1, 1, 2, 2].entries()) {
-            frontend.createNodeAt(350 + index * 90, 160, { brickId: '902', periodNumber });
+            frontend.createNodeAt(350 + index * 90, 160, {
+              brickId: '902', periodNumber,
+            });
           }
         }""")
         page.locator(".menu-button[data-menu='node']").dispatch_event("click")
         with page.expect_popup() as popup:
-            page.locator("#submenu-content .submenu-pill").get_by_text(
-                "Template wizard", exact=True
-            ).click()
+            page.get_by_role("menuitem", name="Template wizard", exact=True).click(
+                timeout=3000
+            )
 
         wizard = popup.value
         wizard.wait_for_load_state("networkidle")

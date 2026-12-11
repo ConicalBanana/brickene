@@ -582,16 +582,15 @@ def render_brick_definition_svg_and_layout(
     """Render one brick definition to a cropped SVG and its layout geometry.
 
     This is the canonical rendering path for user-defined brick assets.  It
-    uses the same pipeline as system-brick asset generation: port atoms are
-    stripped from the SVG, the image is cropped to the non-port content, and
-    port coordinates are expressed in the cropped viewport.
+    orients port 1 to the left before drawing when present. Port atoms are
+    stripped from the SVG, and port coordinates are expressed in the cropped
+    viewport.
 
     Args:
         definition: JSON-compatible brick definition dict.
         image_size: Width and height of the render canvas in pixels.
         shared_coordinate_size: When given, forces the molecule to the same
-            visual scale as the system catalog so user bricks appear at a
-            consistent size alongside catalog bricks.
+            visual scale as the system catalog if it fits in the render canvas.
 
     Returns:
         ``(svg_text, layout_dict)`` — the cropped SVG markup and the layout
@@ -617,6 +616,7 @@ def render_brick_definition_svg_and_layout(
         molecule,
         image_size=image_size,
         shared_coordinate_size=shared_coordinate_size,
+        orient_port_one_left=True,
     )
 
 

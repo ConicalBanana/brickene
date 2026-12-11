@@ -136,6 +136,30 @@ class TestTemplateWizardBootstrap:
         )
         assert abs(cs - 1.0) < 0.05, f"Expected containerScale ≈ 1.0, got {cs}"
 
+    @pytest.mark.parametrize("shortcut", ["Control+v", "Meta+v"])
+    def test_paste_graph_shortcut(self, page: Page, shortcut: str):
+        load_wizard(page)
+        assert page.evaluate("() => window.BrickeneFrontend.keybindingsReady")
+        page.context.grant_permissions(
+            ["clipboard-read", "clipboard-write"], origin=FRONTEND_BASE
+        )
+        page.locator("#canvas-viewport").click()
+        page.evaluate(
+            """() => navigator.clipboard.writeText(JSON.stringify({
+                version: "1",
+                nodes: [{ id: 1, nodeTypeId: "43", x: 100, y: 100 }],
+                edges: [],
+            }))"""
+        )
+
+        page.keyboard.press(shortcut)
+
+        expect(page.locator("#menu-state-copy")).to_have_text(
+            "Pasted 1 node(s) and 0 edge(s)."
+        )
+        graph = page.evaluate("() => window.BrickeneFrontend.exportGraphState()")
+        assert [node["nodeTypeId"] for node in graph["nodes"]] == ["43"]
+
 
 # ---------------------------------------------------------------------------
 # 3. Metadata inputs

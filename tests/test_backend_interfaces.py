@@ -894,8 +894,8 @@ def test_render_server_bricks_endpoint_stores_layout_for_user_bricks(
     assert isinstance(layout_body.get("image_width"), (int, float))
     assert isinstance(layout_body.get("image_height"), (int, float))
     assert isinstance(layout_body.get("ports"), dict)
-    # The test definition has SMILES with two port atoms; both should appear.
-    assert len(layout_body["ports"]) >= 1
+    assert set(layout_body["ports"]) == {"1", "4"}
+    assert layout_body["ports"]["1"]["port_vec"] == [-30.0, 0.0]
     for port_data in layout_body["ports"].values():
         assert "port_start_pos" in port_data
         assert "port_vec" in port_data

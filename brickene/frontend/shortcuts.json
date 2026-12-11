@@ -10,7 +10,12 @@
     "when": "canvasFocus"
   },
   {
-    "key": "Mod+v",
+    "key": "Ctrl+v",
+    "command": "graph.pasteSelection",
+    "when": "canvasFocus"
+  },
+  {
+    "key": "Cmd+v",
     "command": "graph.pasteSelection",
     "when": "canvasFocus"
   },

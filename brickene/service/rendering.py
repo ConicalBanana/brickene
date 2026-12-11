@@ -58,6 +58,38 @@ def _collect_port_atoms(
     return ports
 
 
+def _rotate_port_left(
+    conformer: Chem.Conformer, port_atom_idx: int, attached_indices: tuple[int, ...]
+) -> None:
+    """Rotate the molecular coordinates so the selected port points left."""
+
+    if not attached_indices:
+        return
+
+    attached = [conformer.GetAtomPosition(i) for i in attached_indices]
+    center_x = sum(pos.x for pos in attached) / len(attached)
+    center_y = sum(pos.y for pos in attached) / len(attached)
+    port = conformer.GetAtomPosition(port_atom_idx)
+    dx, dy = port.x - center_x, port.y - center_y
+    length = math.hypot(dx, dy)
+    if length == 0:
+        return
+
+    # This rotation maps the port direction (dx, dy) to (-length, 0).
+    cosine, sine = -dx / length, dy / length
+    for i in range(conformer.GetNumAtoms()):
+        pos = conformer.GetAtomPosition(i)
+        x, y = pos.x - center_x, pos.y - center_y
+        conformer.SetAtomPosition(
+            i,
+            Point3D(
+                center_x + cosine * x - sine * y,
+                center_y + sine * x + cosine * y,
+                pos.z,
+            ),
+        )
+
+
 def _get_molecule_coordinate_bounds(
     molecule: Chem.Mol,
 ) -> tuple[float, float, float, float]:
@@ -94,6 +126,8 @@ def _render_svg_layer(
     molecule: Chem.Mol,
     image_size: int,
     shared_coordinate_size: tuple[float, float] | None = None,
+    *,
+    left_port: tuple[int, tuple[int, ...]] | None = None,
 ) -> tuple[str, Any]:
     """Render a molecule to SVG with port dummy atoms hidden.
 
@@ -108,7 +142,9 @@ def _render_svg_layer(
     draw_molecule = rdMolDraw2D.PrepareMolForDrawing(
         Chem.Mol(molecule), kekulize=False
     )
-    if shared_coordinate_size is not None:
+    if left_port is not None:
+        _rotate_port_left(draw_molecule.GetConformer(), *left_port)
+    elif shared_coordinate_size is not None:
         draw_molecule = _translate_molecule_to_origin(
             draw_molecule,
             _get_molecule_coordinate_bounds(draw_molecule),
@@ -116,7 +152,8 @@ def _render_svg_layer(
 
     drawer = rdMolDraw2D.MolDraw2DSVG(image_size, image_size)
     draw_options = drawer.drawOptions()
-    draw_options.padding = 0.0
+    # Leave room for upright labels when a rotated structure fills the canvas.
+    draw_options.padding = 0.05 if left_port is not None else 0.0
     bold_font = _get_bold_font_file()
     if bold_font is not None:
         draw_options.fontFile = bold_font
@@ -126,12 +163,18 @@ def _render_svg_layer(
             draw_options.atomLabels[atom.GetIdx()] = ""
 
     if shared_coordinate_size is not None:
-        drawer.SetScale(
-            image_size,
-            image_size,
-            Point2D(0.0, 0.0),
-            Point2D(shared_coordinate_size[0], shared_coordinate_size[1]),
-        )
+        if left_port is None:
+            drawer.SetScale(
+                image_size,
+                image_size,
+                Point2D(0.0, 0.0),
+                Point2D(shared_coordinate_size[0], shared_coordinate_size[1]),
+            )
+        else:
+            # Cap the scale at the catalog scale and let RDKit fit wider depictions.
+            shared_extent = max(shared_coordinate_size)
+            if shared_extent > 0:
+                draw_options.fixedScale = 1.0 / shared_extent
 
     drawer.DrawMolecule(draw_molecule)
     drawer.FinishDrawing()
@@ -246,14 +289,10 @@ def _build_port_geometry(
             continue
         port_pos = drawer.GetDrawCoords(port_atom_idx)
         attached = [drawer.GetDrawCoords(i) for i in attached_indices]
-        start_x = round(
-            sum(c.x for c in attached) / len(attached) - offset_x, 2
-        )
-        start_y = round(
-            sum(c.y for c in attached) / len(attached) - offset_y, 2
-        )
-        raw_vec_x = (port_pos.x - offset_x) - start_x
-        raw_vec_y = (port_pos.y - offset_y) - start_y
+        start_x = sum(c.x for c in attached) / len(attached)
+        start_y = sum(c.y for c in attached) / len(attached)
+        raw_vec_x = port_pos.x - start_x
+        raw_vec_y = port_pos.y - start_y
         length = math.hypot(raw_vec_x, raw_vec_y)
         if length > 0:
             scale = _PORT_VEC_NORMALIZED_LENGTH / length
@@ -262,7 +301,10 @@ def _build_port_geometry(
         else:
             vec_x, vec_y = _PORT_VEC_NORMALIZED_LENGTH, 0.0
         port_geometry[str(port_number)] = {
-            "port_start_pos": [start_x, start_y],
+            "port_start_pos": [
+                round(start_x - offset_x, 2),
+                round(start_y - offset_y, 2),
+            ],
             "port_vec": [vec_x, vec_y],
         }
 
@@ -274,6 +316,7 @@ def render_molecule_svg_with_layout(
     image_size: int,
     *,
     shared_coordinate_size: tuple[float, float] | None = None,
+    orient_port_one_left: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """Render one molecule to a cropped SVG string with port layout geometry.
 
@@ -285,8 +328,9 @@ def render_molecule_svg_with_layout(
     Args:
         molecule: RDKit molecule with 2D coordinates.
         image_size: Width and height of the initial render canvas in pixels.
-        shared_coordinate_size: When given, forces all molecules to the same
-            visual scale (used for consistent brick-catalog thumbnails).
+        shared_coordinate_size: Catalog coordinate bounds used for consistent
+            visual scale. Oriented depictions can shrink to fit the canvas.
+        orient_port_one_left: Rotate the depiction to point port 1 to the left.
 
     Returns:
         ``(svg_text, layout_dict)`` where ``layout_dict`` has ``image_width``,
@@ -295,7 +339,10 @@ def render_molecule_svg_with_layout(
 
     ports = _collect_port_atoms(molecule)
     svg_text, drawer = _render_svg_layer(
-        molecule, image_size, shared_coordinate_size
+        molecule,
+        image_size,
+        shared_coordinate_size,
+        left_port=ports.get(1) if orient_port_one_left else None,
     )
 
     port_atom_indices = {port_atom_idx for port_atom_idx, _ in ports.values()}

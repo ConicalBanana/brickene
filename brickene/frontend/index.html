@@ -148,6 +148,7 @@
     <script src="./scripts/shortcut-context.js"></script>
     <script src="./scripts/commands.js"></script>
     <script src="./scripts/persistence.js"></script>
+    <script src="./scripts/keybindings.js"></script>
     <script src="./scripts/shortcuts.js"></script>
     <script src="./scripts/render-layer.js"></script>
     <script src="./scripts/canvas.js"></script>
@@ -186,11 +187,13 @@
         { type: "brickene:loadGraphState", graph }
         { type: "brickene:clearPage" }
         { type: "brickene:focusCanvas" }
+        { type: "brickene:setHostKeybindings", revision, bindings }
 
       Outbound (editor → host):
         { type: "brickene:smiles",            requestType, timestamp, smiles }
         { type: "brickene:graphState",         requestType, timestamp, graph  }
         { type: "brickene:graphStateChanged",  smiles, graph }
+        { type: "brickene:hostCommand",      revision, binding }
         { type: "brickene:keydown",            key, ctrlKey, metaKey, shiftKey, altKey }
         { type: "brickene:error",              requestType, timestamp, message }
     -->
@@ -200,11 +203,40 @@
         if (window === window.parent) return;
 
         const frontend = window.BrickeneFrontend;
+        let hostOrigin;
+        let hostRevision;
+        const hostContext = (target) => {
+          const { inputFocus, controlFocus } = frontend.getShortcutContext(target);
+          return { inputFocus, controlFocus, dialogOpen: Boolean(document.querySelector("dialog[open]")) };
+        };
+        const hostKeys = window.createKeybindings({
+          getContext: hostContext,
+          canExecute: () => true,
+          execute: (_command, binding) => {
+            window.parent.postMessage({
+              type: "brickene:hostCommand",
+              revision: hostRevision,
+              binding,
+            }, hostOrigin);
+          },
+        });
 
         // ── Inbound postMessage handler ───────────────────────────────
         window.addEventListener("message", async (event) => {
           const data = event.data;
           if (!data || typeof data.type !== "string" || !data.type.startsWith("brickene:")) return;
+
+          if (data.type === "brickene:setHostKeybindings") {
+            if (event.source !== window.parent || !Number.isSafeInteger(data.revision)) return;
+            try {
+              hostKeys.setDefaults(data.bindings);
+              hostOrigin = event.origin;
+              hostRevision = data.revision;
+            } catch (error) {
+              console.warn("[shortcuts] Could not load host keybindings:", error);
+            }
+            return;
+          }
 
           if (data.type === "brickene:requestSmiles") {
             try {
@@ -275,6 +307,9 @@
         }
 
         frontend.keybindings.setHostKeyHandler((event, context) => {
+          if (hostRevision !== undefined) return hostKeys.handleKeydown(event);
+
+          // Hosts without configurable keybindings still receive the legacy keys.
           if (context.controlFocus) return false;
           const isNavigation = event.key === "ArrowLeft" || event.key === "ArrowRight";
           const isSave = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
@@ -291,7 +326,7 @@
             altKey: event.altKey,
           }, "*");
           return true;
-        });
+        }, hostKeys.reset);
       })();
     </script>
   </body>

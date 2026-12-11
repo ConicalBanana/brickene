@@ -1,210 +1,331 @@
 (() => {
   const frontend = window.BrickeneFrontend;
+  const STORAGE_KEY = "brickene.keybindings.v1";
+  const CHORD_TIMEOUT_MS = 1500;
+  const MODIFIERS = ["ctrl", "meta", "alt", "shift"];
+  const modifierNames = new Map([
+    ["ctrl", "ctrl"], ["cmd", "meta"], ["meta", "meta"], ["alt", "alt"], ["shift", "shift"],
+    ["mod", frontend.platform.isMacOS ? "meta" : "ctrl"],
+  ]);
+  const legacyCommands = new Map(Object.entries({
+    selectAll: "graph.selectAll",
+    copySelection: "graph.copySelection",
+    pasteSelection: "graph.pasteSelection",
+    undo: "graph.undo",
+    redo: "graph.redo",
+    deleteSelected: "graph.deleteSelection",
+    copySmiles: "graph.copySmiles",
+    openPortCommand: "canvas.openPortCommand",
+    openCanvasNodeCommand: "canvas.openNodeCommand",
+    createNode: "canvas.createNode",
+    createNodeOnPort: "canvas.createNodeOnPort",
+    createNodeOnCanvas: "canvas.createNodeOnCanvas",
+  }));
+  const contextKeys = new Set(Object.keys(frontend.getShortcutContext()));
+  const runtimeBindings = [];
+  let defaults = [];
+  let userBindings = [];
+  let userConfiguration = "[]";
+  let activeBindings = [];
+  let hostKeyHandler;
+  let chord;
+  let chordTimer;
+  let initialization;
 
-  /** @type {{ id: string, keys: string[], metaOrCtrl: boolean|null, alt: boolean|null, shift: boolean|null, customMatch: Function|null, description: string, handler: Function }[]} */
-  let shortcutRegistry = [];
-  let nextShortcutId = 1;
-
-  // ── Guard helpers ────────────────────────────────────────────────────────
-
-  /**
-   * Whether the primary modifier (Cmd on macOS, Ctrl on other platforms) is
-   * pressed.  Exposed on ``frontend`` so other modules can reuse it.
-   */
-  function isPrimaryModifierPressed(event) {
-    return frontend.platform?.isMacOS ? event.metaKey : event.ctrlKey;
-  }
-
-  /**
-   * Whether the keyboard event target is an input-like element where we should
-   * suppress canvas shortcuts.  Exposed on ``frontend``.
-   */
-  function shouldIgnoreKeyboardShortcut(target) {
-    return target instanceof Element
-      && Boolean(target.closest('input, select, textarea, [contenteditable="true"]'));
-  }
-
-  frontend.isPrimaryModifierPressed = isPrimaryModifierPressed;
-  frontend.shouldIgnoreKeyboardShortcut = shouldIgnoreKeyboardShortcut;
-
-  // ── Registry API ─────────────────────────────────────────────────────────
-
-  /**
-   * Register a keyboard shortcut.
-   *
-   * @param {Object} config
-   * @param {string|string[]} config.keys - Key(s) to match (``event.key``, case-insensitive).
-   * @param {boolean|null}  [config.metaOrCtrl] - ``true`` requires primary mod,
-   *        ``false`` forbids it, ``null``/omitted means don't care.
-   * @param {boolean|null}  [config.alt] - ``true`` requires Alt,
-   *        ``false`` forbids it, ``null``/omitted means don't care.
-   * @param {boolean|null}  [config.shift] - ``true`` requires Shift,
-   *        ``false`` forbids it, ``null``/omitted means don't care.
-   * @param {Function}      [config.customMatch] - Optional ``(event) => boolean``
-   *        for advanced matching (e.g. overriding the default key+modifier check).
-   * @param {string}        config.description - Human-readable label.
-   * @param {Function}      config.handler - Called when the shortcut fires.
-   *        Return ``true`` to preventDefault (done automatically if handler
-   *        is called), ``false`` to let the event propagate.
-   * @returns {string} A unique id that can be passed to ``unregisterShortcut``.
-   */
-  function registerShortcut(config) {
-    const id = `shortcut-${nextShortcutId++}`;
-    const keys = typeof config.keys === "string" ? [config.keys] : (config.keys || []);
-
-    shortcutRegistry.push({
-      id,
-      keys,
-      metaOrCtrl: config.metaOrCtrl ?? null,
-      alt: config.alt ?? null,
-      shift: config.shift ?? null,
-      customMatch: typeof config.customMatch === "function" ? config.customMatch : null,
-      description: config.description || "",
-      handler: config.handler,
-    });
-
-    return id;
-  }
-
-  /**
-   * Remove a previously registered shortcut by its id.
-   *
-   * @param {string} id - The id returned by ``registerShortcut``.
-   * @returns {boolean} ``true`` if the shortcut was found and removed.
-   */
-  function unregisterShortcut(id) {
-    const index = shortcutRegistry.findIndex((entry) => entry.id === id);
-    if (index === -1) {
-      return false;
+  function compileWhen(expression) {
+    if (expression === undefined) expression = "!controlFocus";
+    if (typeof expression !== "string") throw new TypeError("when must be a string.");
+    const tokens = expression.match(/&&|\|\||[!()]|[a-zA-Z][a-zA-Z0-9]*/g) || [];
+    if (tokens.join("") !== expression.replace(/\s/g, "")) {
+      throw new Error(`Invalid when clause: ${expression}`);
     }
-    shortcutRegistry.splice(index, 1);
+    let index = 0;
+
+    function parseTerm() {
+      const token = tokens[index++];
+      if (token === "!") {
+        const term = parseTerm();
+        return (context) => !term(context);
+      }
+      if (token === "(") {
+        const group = parseOr();
+        if (tokens[index++] === ")") return group;
+      }
+      if (token === "true") return () => true;
+      if (token === "false") return () => false;
+      if (contextKeys.has(token)) return (context) => context[token];
+      throw new Error(`Invalid when clause: ${expression}`);
+    }
+
+    function parseAnd() {
+      const terms = [parseTerm()];
+      while (tokens[index] === "&&") {
+        index += 1;
+        terms.push(parseTerm());
+      }
+      return (context) => terms.every((term) => term(context));
+    }
+
+    function parseOr() {
+      const terms = [parseAnd()];
+      while (tokens[index] === "||") {
+        index += 1;
+        terms.push(parseAnd());
+      }
+      return (context) => terms.some((term) => term(context));
+    }
+
+    const matches = parseOr();
+    if (index !== tokens.length) throw new Error(`Invalid when clause: ${expression}`);
+    return { matches, signature: tokens.join("") };
+  }
+
+  function parseKey(sequence) {
+    if (typeof sequence !== "string" || !sequence.trim()) {
+      throw new TypeError("A keybinding requires a key.");
+    }
+    return sequence.trim().toLowerCase().split(/\s+/).map((stroke) => {
+      const parts = stroke.split("+");
+      const key = parts.pop();
+      const modifiers = MODIFIERS.map(() => false);
+      for (const part of parts) {
+        const index = MODIFIERS.indexOf(modifierNames.get(part));
+        if (index < 0 || modifiers[index]) throw new Error(`Invalid modifier in ${sequence}`);
+        modifiers[index] = true;
+      }
+      if (!key || modifierNames.has(key) || !/^(?:[^\s[\]]|[a-z][a-z0-9]*|\[[a-z][a-z0-9]*\])$/.test(key)) {
+        throw new Error(`Invalid key in ${sequence}`);
+      }
+      const physical = key.startsWith("[");
+      return { key: physical ? key.slice(1, -1) : key, physical, modifiers };
+    });
+  }
+
+  function compileRule(rule, source) {
+    const { key, command, when, args, repeat = false } = rule;
+    if (typeof command !== "string" || !command.trim() || typeof repeat !== "boolean") {
+      throw new TypeError("A keybinding requires a command and an optional boolean repeat value.");
+    }
+    const remove = command.startsWith("-");
+    const id = remove ? command.slice(1) : command;
+    if (remove && source !== "user") throw new Error("Only user bindings can remove a keybinding.");
+    if (!id.trim()) throw new Error("A removal rule requires a command id.");
+    return {
+      key, command: id, when, args, repeat, source, remove,
+      steps: parseKey(key), condition: compileWhen(when),
+    };
+  }
+
+  function compileLegacyRule(rule, source) {
+    const command = legacyCommands.get(rule.action);
+    const keys = Array.isArray(rule.keys) ? rule.keys : [rule.keys];
+    const when = "canvasFocus";
+    const args = rule.action.startsWith("createNode") ? { brickId: rule.args } : rule.args;
+    const primary = frontend.platform.isMacOS ? "meta" : "ctrl";
+    const modifiers = MODIFIERS.map((name) => {
+      if (name === primary) return rule.metaOrCtrl ?? null;
+      return rule[name] ?? null;
+    });
+    const logicalKeys = keys.map((key) => key === " " ? "Space" : key);
+    return logicalKeys.map((key) => {
+      const binding = compileRule({ key, command, when, args, repeat: true }, source);
+      binding.steps[0].modifiers = modifiers;
+      return binding;
+    });
+  }
+
+  function compileRules(rules, source) {
+    if (!Array.isArray(rules)) throw new TypeError("Keybindings must be an array.");
+    return rules.flatMap((rule, index) => {
+      try {
+        return rule && typeof rule.action === "string"
+          ? compileLegacyRule(rule, source)
+          : [compileRule(rule, source)];
+      } catch (error) {
+        throw new Error(`Keybinding ${index + 1}: ${error.message}`);
+      }
+    });
+  }
+
+  function cancelChord() {
+    clearTimeout(chordTimer);
+    chord = null;
+  }
+
+  function rebuildBindings() {
+    const removals = userBindings.filter((rule) => rule.remove);
+    const contributed = [...defaults, ...runtimeBindings].filter((binding) => !removals.some((rule) => (
+      rule.command === binding.command
+      && (rule.when === undefined || rule.condition.signature === binding.condition.signature)
+      && JSON.stringify(rule.steps) === JSON.stringify(binding.steps)
+    )));
+    activeBindings = contributed.concat(userBindings.filter((rule) => !rule.remove)).reverse();
+    cancelChord();
+  }
+
+  function registerKeybinding(rule) {
+    const binding = compileRule(rule, "runtime");
+    runtimeBindings.push(binding);
+    rebuildBindings();
+    return () => {
+      const index = runtimeBindings.indexOf(binding);
+      if (index === -1) return;
+      runtimeBindings.splice(index, 1);
+      rebuildBindings();
+    };
+  }
+
+  function setUserKeybindings(rules) {
+    const serialized = JSON.stringify(rules);
+    const compiled = compileRules(JSON.parse(serialized), "user");
+    window.localStorage.setItem(STORAGE_KEY, serialized);
+    userConfiguration = serialized;
+    userBindings = compiled;
+    rebuildBindings();
+  }
+
+  function matchesStroke(stroke, event) {
+    const key = event.key === " " ? "space" : event.key.toLowerCase();
+    return (stroke.physical ? event.code.toLowerCase() : key) === stroke.key
+      && stroke.modifiers.every((required, index) => (
+        required === null || required === Boolean(event[`${MODIFIERS[index]}Key`])
+      ));
+  }
+
+  function describeBinding({ key, command, when, args, repeat, source }) {
+    return { key, command, when, args, repeat, source };
+  }
+
+  function listConflicts(context = frontend.getShortcutContext()) {
+    const applicable = activeBindings.filter((binding) => binding.condition.matches(context)
+      && frontend.canExecuteCommand(binding.command, binding.args, context));
+
+    return applicable.flatMap((preferred, index) => applicable.slice(index + 1)
+      .filter((other) => {
+        const sharedLength = Math.min(preferred.steps.length, other.steps.length);
+        return preferred.steps.slice(0, sharedLength).every((first, offset) => {
+          const second = other.steps[offset];
+          return first.key === second.key && first.physical === second.physical
+            && first.modifiers.every((modifier, index) => (
+              modifier === null || second.modifiers[index] === null || modifier === second.modifiers[index]
+            ));
+        });
+      })
+      .map((other) => ({ preferred: describeBinding(preferred), other: describeBinding(other) })));
+  }
+
+  function findMatches(bindings, index, event, context) {
+    return bindings.filter((binding) => (
+      matchesStroke(binding.steps[index], event)
+      && binding.condition.matches(context)
+      && frontend.canExecuteCommand(binding.command, binding.args, context)
+    ));
+  }
+
+  function dispatchKeybinding(event, context) {
+    if (chord && event.key === "Escape") {
+      cancelChord();
+      event.preventDefault();
+      return true;
+    }
+    if (chord && event.repeat) {
+      event.preventDefault();
+      return true;
+    }
+
+    let index = chord?.index ?? 0;
+    let matches = findMatches(chord?.bindings || activeBindings, index, event, context);
+    if (chord && !matches.length) {
+      index = 0;
+      matches = findMatches(activeBindings, index, event, context);
+    }
+    cancelChord();
+    const binding = matches[0];
+    if (!binding) return false;
+
+    event.preventDefault();
+    if (event.repeat && !binding.repeat) return true;
+    if (binding.steps.length > index + 1) {
+      chord = { bindings: matches.filter((rule) => rule.steps.length > index + 1), index: index + 1 };
+      chordTimer = setTimeout(cancelChord, CHORD_TIMEOUT_MS);
+      return true;
+    }
+
+    // Start the command in this event so clipboard commands retain user activation.
+    try {
+      Promise.resolve(frontend.executeCommand(binding.command, binding.args, context))
+        .catch((error) => console.error(`[shortcuts] ${binding.command}:`, error));
+    } catch (error) {
+      console.error(`[shortcuts] ${binding.command}:`, error);
+    }
     return true;
   }
 
-  /**
-   * Remove all registered shortcuts (useful for teardown).
-   */
-  function clearShortcuts() {
-    shortcutRegistry = [];
-  }
-
-  // ── Matching ─────────────────────────────────────────────────────────────
-
-  /**
-   * Check whether ``value`` (boolean|null) matches the required modifier state.
-   *   - ``null``  → always matches (don't care)
-   *   - ``true``  → ``value`` must be truthy
-   *   - ``false`` → ``value`` must be falsy
-   */
-  function modifierMatches(required, actual) {
-    if (required === null) return true;
-    return required === !!actual;
-  }
-
-  /**
-   * Check whether a registered shortcut entry matches a KeyboardEvent.
-   */
-  function shortcutMatches(entry, event) {
-    if (entry.customMatch) {
-      return entry.customMatch(event);
-    }
-
-    if (!entry.keys.includes(event.key.toLowerCase())) {
+  async function loadDefaults() {
+    try {
+      const response = await fetch("./shortcuts.json");
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      defaults = compileRules(await response.json(), "default");
+      rebuildBindings();
+      return true;
+    } catch (error) {
+      console.warn("[shortcuts] Could not load defaults:", error);
       return false;
     }
-
-    return (
-      modifierMatches(entry.metaOrCtrl, isPrimaryModifierPressed(event))
-      && modifierMatches(entry.alt, event.altKey)
-      && modifierMatches(entry.shift, event.shiftKey)
-    );
   }
 
-  // ── Dispatcher ───────────────────────────────────────────────────────────
-
-  /**
-   * The central keyboard-event dispatcher for canvas shortcuts.
-   * Call this from the document ``keydown`` listener.
-   *
-   * Iterates through the shortcut registry (most-recently-registered first)
-   * and fires the first matching handler.  The handler is expected to call
-   * ``event.preventDefault()`` itself when appropriate.
-   *
-   * @param {KeyboardEvent} event
-   * @returns {boolean} ``true`` if a handler was triggered.
-   */
-  function dispatchShortcut(event) {
-    if (shouldIgnoreKeyboardShortcut(event.target)) {
-      return false;
-    }
-
-    // Walk in reverse so recently-registered shortcuts take priority.
-    for (let i = shortcutRegistry.length - 1; i >= 0; i--) {
-      const entry = shortcutRegistry[i];
-
-      if (shortcutMatches(entry, event)) {
-        entry.handler(event);
-        return true;
+  function initialize({ onKeydown, onKeyup, onFocusChange, onReset }) {
+    if (initialization) return initialization;
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved !== null) {
+        userBindings = compileRules(JSON.parse(saved), "user");
+        userConfiguration = saved;
       }
+    } catch (error) {
+      console.warn("[shortcuts] Could not load user keybindings:", error);
     }
+    rebuildBindings();
 
-    return false;
-  }
-
-  // ── Action registry (named handlers referenced by shortcuts.json) ─────────
-
-  /** @type {Record<string, Function>} */
-  const actionRegistry = {};
-
-  /**
-   * Register a named action handler.  Action names are referenced by the
-   * ``action`` field in ``shortcuts.json`` entries.
-   *
-   * @param {string} name - The action name (e.g. ``"copySelection"``).
-   * @param {Function} handler - ``function(event, args)`` where ``args`` is
-   *        the optional ``args`` value from the config entry.
-   */
-  function registerShortcutAction(name, handler) {
-    actionRegistry[name] = handler;
-  }
-
-  /**
-   * Load a shorthand config array (the parsed contents of ``shortcuts.json``)
-   * and register every entry as a shortcut.
-   *
-   * Each config entry must have at least ``action`` and ``keys``.  Optional
-   * fields: ``metaOrCtrl``, ``alt``, ``shift``, ``args``, ``description``.
-   *
-   * @param {Object[]} configArray
-   */
-  function loadShortcutConfig(configArray) {
-    for (const entry of configArray) {
-      const handler = actionRegistry[entry.action];
-
-      if (!handler) {
-        console.warn(`[shortcuts] Unknown action "${entry.action}" — shortcut skipped.`);
-        continue;
+    document.addEventListener("keydown", (event) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229
+          || event.getModifierState("AltGraph") || event.key === "Dead") {
+        cancelChord();
+        return;
       }
+      if (["Alt", "Control", "Meta", "Shift"].includes(event.key)) return;
 
-      registerShortcut({
-        keys: entry.keys,
-        metaOrCtrl: entry.metaOrCtrl ?? null,
-        alt: entry.alt ?? null,
-        shift: entry.shift ?? null,
-        description: entry.description || "",
-        handler(event) {
-          handler(event, entry.args);
-        },
-      });
+      const context = frontend.getShortcutContext(event.composedPath()[0]);
+      if (hostKeyHandler?.(event, context)) {
+        cancelChord();
+        return;
+      }
+      if (!dispatchKeybinding(event, context)) onKeydown(event, context);
+    });
+    document.addEventListener("keyup", onKeyup);
+    document.addEventListener("focusin", (event) => {
+      cancelChord();
+      onFocusChange(frontend.getShortcutContext(event.composedPath()[0]));
+    });
+    function reset() {
+      cancelChord();
+      onReset();
     }
+    window.addEventListener("blur", reset);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) reset();
+    });
+    initialization = loadDefaults();
+    return initialization;
   }
 
-  // ── Exports ──────────────────────────────────────────────────────────────
-
-  frontend.registerShortcut = registerShortcut;
-  frontend.unregisterShortcut = unregisterShortcut;
-  frontend.clearShortcuts = clearShortcuts;
-  frontend.dispatchShortcut = dispatchShortcut;
-  frontend.registerShortcutAction = registerShortcutAction;
-  frontend.loadShortcutConfig = loadShortcutConfig;
+  frontend.keybindings = {
+    initialize,
+    register: registerKeybinding,
+    setUser: setUserKeybindings,
+    getUser: () => JSON.parse(userConfiguration),
+    list: () => activeBindings.map(describeBinding),
+    listConflicts,
+    setHostKeyHandler(handler) { hostKeyHandler = handler; },
+  };
 })();

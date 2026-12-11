@@ -593,6 +593,14 @@
     return true;
   }
 
+  const editCommands = new Map([
+    ["undo", "graph.undo"],
+    ["redo", "graph.redo"],
+    ["copy", "graph.copySelection"],
+    ["paste", "graph.pasteSelection"],
+    ["delete", "graph.deleteSelection"],
+  ]);
+
   async function handleMenuAction(menuKey, actionKey) {
     if (menuKey === "file") {
       if (actionKey === "new") {
@@ -620,12 +628,7 @@
       }
 
       if (actionKey === "copy-as-smiles") {
-        try {
-          await copyGraphAsSmiles();
-          frontend.setCanvasMessage("Copied graph as SMILES.");
-        } catch (error) {
-          frontend.setCanvasMessage(error instanceof Error ? error.message : "SMILES export failed.");
-        }
+        await frontend.executeCommand("graph.copySmiles");
         return true;
       }
 
@@ -633,46 +636,11 @@
     }
 
     if (menuKey === "edit") {
-      if (actionKey === "undo") {
-        frontend.setCanvasMessage(frontend.undo() ? "Undo applied." : "Nothing to undo.");
-        return true;
-      }
+      const command = editCommands.get(actionKey);
+      if (!command) return false;
 
-      if (actionKey === "redo") {
-        frontend.setCanvasMessage(frontend.redo() ? "Redo applied." : "Nothing to redo.");
-        return true;
-      }
-
-      if (actionKey === "copy") {
-        const result = await frontend.copySelection();
-        if (!result.copied) {
-          frontend.setCanvasMessage("Select nodes or edges to copy.");
-          return true;
-        }
-
-        frontend.setCanvasMessage(`Copied ${result.nodeCount} node(s) and ${result.edgeCount} edge(s).`);
-        return true;
-      }
-
-      if (actionKey === "paste") {
-        try {
-          const result = await frontend.pasteSelection();
-          frontend.setCanvasMessage(`Pasted ${result.nodeCount} node(s) and ${result.edgeCount} edge(s).`);
-        } catch (error) {
-          frontend.setCanvasMessage(error instanceof Error ? error.message : "Paste failed.");
-        }
-        return true;
-      }
-
-      if (actionKey === "delete") {
-        const deleted = frontend.deleteSelectedGraphItems?.();
-        if (!deleted) {
-          frontend.setCanvasMessage("Select nodes or edges to delete.");
-        }
-        return true;
-      }
-
-      return false;
+      await frontend.executeCommand(command);
+      return true;
     }
 
     if (menuKey === "node") {
@@ -777,6 +745,55 @@
   frontend.pasteSelectionSnapshot = pasteSelectionSnapshot;
   frontend.undo = undo;
   frontend.redo = redo;
+
+  frontend.registerCommand({
+    id: "graph.undo",
+    title: "Undo",
+    run: () => frontend.setCanvasMessage(undo() ? "Undo applied." : "Nothing to undo."),
+  });
+  frontend.registerCommand({
+    id: "graph.redo",
+    title: "Redo",
+    run: () => frontend.setCanvasMessage(redo() ? "Redo applied." : "Nothing to redo."),
+  });
+  frontend.registerCommand({
+    id: "graph.copySelection",
+    title: "Copy selection",
+    async run() {
+      try {
+        const result = await copySelection();
+        frontend.setCanvasMessage(result.copied
+          ? `Copied ${result.nodeCount} node(s) and ${result.edgeCount} edge(s).`
+          : "Select nodes or edges to copy.");
+      } catch {
+        frontend.setCanvasMessage("Copy failed.");
+      }
+    },
+  });
+  frontend.registerCommand({
+    id: "graph.pasteSelection",
+    title: "Paste selection",
+    async run() {
+      try {
+        const result = await pasteSelection();
+        frontend.setCanvasMessage(`Pasted ${result.nodeCount} node(s) and ${result.edgeCount} edge(s).`);
+      } catch (error) {
+        frontend.setCanvasMessage(error instanceof Error ? error.message : "Paste failed.");
+      }
+    },
+  });
+  frontend.registerCommand({
+    id: "graph.copySmiles",
+    title: "Copy graph as SMILES",
+    async run() {
+      try {
+        await copyGraphAsSmiles();
+        frontend.setCanvasMessage("Copied graph as SMILES.");
+      } catch (error) {
+        frontend.setCanvasMessage(error instanceof Error ? error.message : "SMILES export failed.");
+      }
+    },
+  });
 
   bindHistoryEvents();
   bindPersistenceEvents();

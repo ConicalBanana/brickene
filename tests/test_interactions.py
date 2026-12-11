@@ -203,8 +203,11 @@ class TestCanvasPan:
         page.mouse.move(cx, cy)
         page.mouse.down()
         page.mouse.move(cx + drag_px, cy)
-        page.mouse.up()
         page.keyboard.up("Space")
+        page.mouse.up()
+        assert page.evaluate(
+            "() => window.BrickeneFrontend.getUiState().canvasPanState === null"
+        )
 
         final_offset = page.evaluate(
             "() => { const ui = window.BrickeneFrontend.getUiState();"
@@ -256,6 +259,66 @@ class TestCanvasPan:
             f"At scale=1: canvas x-offset changed by {actual_dx:.1f}px, "
             f"expected {drag_px}px"
         )
+
+
+# ---------------------------------------------------------------------------
+# Tests — marquee selection
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("embedded", [False, True], ids=["direct", "iframe"])
+def test_marquee_anchor_follows_canvas_during_auto_pan(page: Page, embedded: bool):
+    """Auto-pan moves the marquee's starting corner with the canvas."""
+    page.goto(SMALL_PAGE if embedded else EDITOR_PAGE, wait_until="networkidle")
+    frame = get_editor_frame(page) if embedded else page.main_frame
+    setup = frame.evaluate("""() => {
+      const frontend = window.BrickeneFrontend;
+      const { offsetWidth, offsetHeight } = frontend.dom.componentLayer;
+      const ui = frontend.getUiState();
+      ui.canvasOffset = { x: 40, y: 24 };
+      ui.canvasScale = 1.25;
+      frontend.applyViewportOffset();
+
+      const node = frontend.createNodeAt(
+        (offsetWidth * 0.62 - ui.canvasOffset.x) / ui.canvasScale,
+        (offsetHeight * 0.55 - ui.canvasOffset.y) / ui.canvasScale,
+        { brickId: '39' },
+      );
+      return { layerWidth: offsetWidth, offset: ui.canvasOffset, nodeId: node.id };
+    }""")
+
+    layer = frame.locator("#component-layer").bounding_box()
+    assert layer is not None
+    display_scale = layer["width"] / setup["layerWidth"]
+    start_x = layer["x"] + layer["width"] * 0.55
+    end_x = layer["x"] + layer["width"] - 2
+    start_y = layer["y"] + layer["height"] * 0.45
+    end_y = layer["y"] + layer["height"] - 2
+    page.mouse.move(start_x, start_y)
+    page.mouse.down()
+    page.mouse.move(end_x, end_y, steps=12)
+
+    offset = frame.evaluate(
+        "() => window.BrickeneFrontend.getUiState().canvasOffset"
+    )
+    assert offset["x"] < setup["offset"]["x"]
+    assert offset["y"] < setup["offset"]["y"]
+    marquee = frame.locator("#selection-rect")
+    box = marquee.bounding_box()
+    assert box is not None
+    assert box["x"] == pytest.approx(
+        start_x + (offset["x"] - setup["offset"]["x"]) * display_scale, abs=2
+    )
+    assert box["y"] == pytest.approx(
+        start_y + (offset["y"] - setup["offset"]["y"]) * display_scale, abs=2
+    )
+    assert box["x"] + box["width"] == pytest.approx(end_x, abs=2)
+    assert box["y"] + box["height"] == pytest.approx(end_y, abs=2)
+
+    page.mouse.up()
+    expect(marquee).to_be_hidden()
+    node = frame.locator(f'.node-component[data-node-id="{setup["nodeId"]}"]')
+    expect(node).to_have_attribute("aria-selected", "true")
 
 
 # ---------------------------------------------------------------------------
@@ -328,6 +391,59 @@ class TestNodeCreationTarget:
 
 
 # ---------------------------------------------------------------------------
+# Tests — edge dragging
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("embedded", [False, True], ids=["direct", "iframe"])
+def test_drag_second_edge_from_node_with_an_existing_edge(page: Page, embedded: bool):
+    """A node's remaining free port can start another edge."""
+    page.goto(SMALL_PAGE if embedded else EDITOR_PAGE, wait_until="networkidle")
+    frame = get_editor_frame(page) if embedded else page.main_frame
+    frame.evaluate("""() => {
+      const nodes = [
+        { id: 1, nodeTypeId: '30', x: 390, y: 225, ports: 2 },
+        { id: 2, nodeTypeId: '39', x: 805, y: 110, ports: 1 },
+        { id: 3, nodeTypeId: '39', x: 805, y: 365, ports: 1 },
+      ].map(({ ports, ...node }) => ({
+        ...node,
+        portConfiguration: Array.from({ length: ports }, (_, slotId) => ({
+          slotId, actualPortId: String(slotId + 1),
+        })),
+      }));
+      window.BrickeneFrontend.importGraphState({
+        version: 1,
+        nodes,
+        edges: [{ id: 1, startNode: 1, startPort: 0, endNode: 2, endPort: 0 }],
+      });
+      window.BrickeneFrontend.selectOnlyEdge(1);
+    }""")
+
+    source = frame.locator('.node-port[data-node-id="1"][data-slot-id="1"]')
+    target = frame.locator('.node-port[data-node-id="3"][data-slot-id="0"]')
+    canvas = frame.locator("#canvas-viewport")
+
+    source.hover(timeout=3000)
+    page.mouse.down()
+    expect(canvas).to_have_class(re.compile(r"\bis-edge-dragging\b"), timeout=1000)
+    box = target.bounding_box()
+    assert box is not None
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=8)
+    page.mouse.up()
+
+    edges = frame.evaluate("() => window.BrickeneFrontend.exportGraphState().edges")
+    assert edges == [
+        {"id": 1, "startNode": 1, "startPort": 0, "endNode": 2, "endPort": 0},
+        {"id": 2, "startNode": 1, "startPort": 1, "endNode": 3, "endPort": 0},
+    ]
+
+    occupied = frame.locator('.node-port[data-node-id="1"][data-slot-id="0"]')
+    occupied.click(timeout=3000)
+    expect(frame.locator("#menu-state-copy")).to_contain_text("already occupied")
+    expect(canvas).not_to_have_class(re.compile(r"\bis-interacting\b"))
+
+
+# ---------------------------------------------------------------------------
 # Tests — keyboard shortcuts work after clicking the iframe canvas
 # ---------------------------------------------------------------------------
 
@@ -385,6 +501,88 @@ class TestKeyboardShortcuts:
             re.compile(r"(undo applied|nothing to undo)", re.IGNORECASE),
             timeout=3000,
         )
+
+    def test_shift_digit_creates_node_by_physical_key(self, page: Page):
+        page.goto(EDITOR_PAGE, wait_until="networkidle")
+        assert page.evaluate("() => window.BrickeneFrontend.keybindingsReady")
+        page.locator("#canvas-viewport").click()
+        before = page.evaluate(
+            "() => window.BrickeneFrontend.getGraphState().nodes.length"
+        )
+
+        page.keyboard.press("Shift+Digit1")
+
+        graph = page.evaluate("() => window.BrickeneFrontend.exportGraphState()")
+        assert len(graph["nodes"]) == before + 1
+        assert graph["nodes"][-1]["nodeTypeId"] == "43"
+
+    def test_iframe_routes_arrows_by_focus(self, page: Page):
+        page.goto(SMALL_PAGE, wait_until="networkidle")
+        frame = get_editor_frame(page)
+        assert frame.evaluate("() => window.BrickeneFrontend.keybindingsReady")
+        page.evaluate("""() => {
+          window.forwardedKeys = [];
+          window.addEventListener('message', (event) => {
+            if (event.data?.type === 'brickene:keydown') {
+              window.forwardedKeys.push(event.data.key);
+            }
+          });
+        }""")
+
+        canvas = frame.locator("#canvas-viewport")
+        canvas.click()
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function("() => window.forwardedKeys.length === 1")
+
+        page.keyboard.press("Shift+Q")
+        query = frame.locator("#port-command-input")
+        query.fill("abc")
+        query.click()
+        expect(query).to_be_focused()
+        query.evaluate("input => input.setSelectionRange(0, 0)")
+        page.keyboard.press("ArrowRight")
+        assert query.evaluate("input => input.selectionStart") == 1
+        page.keyboard.press("Escape")
+        expect(canvas).to_be_focused()
+        page.keyboard.press("ArrowLeft")
+        page.wait_for_function("() => window.forwardedKeys.includes('ArrowLeft')")
+        assert page.evaluate("() => window.forwardedKeys") == [
+            "ArrowRight",
+            "ArrowLeft",
+        ]
+
+    def test_user_chord_and_disabled_binding_survive_reload(self, page: Page):
+        page.goto(EDITOR_PAGE, wait_until="networkidle")
+        assert page.evaluate("() => window.BrickeneFrontend.keybindingsReady")
+        page.evaluate("""() => window.BrickeneFrontend.keybindings.setUser([
+          {key: 'Mod+z', command: '-graph.undo'},
+          {key: 'Mod+k Mod+u', command: 'canvas.openNodeCommand',
+           when: 'canvasFocus && !inputFocus'},
+        ])""")
+        page.reload(wait_until="networkidle")
+        assert page.evaluate("() => window.BrickeneFrontend.keybindingsReady")
+        assert not page.evaluate("""() => {
+          const bindings = window.BrickeneFrontend.keybindings.list();
+          return bindings.some(binding => binding.command === 'graph.undo');
+        }""")
+        page.evaluate("""() => {
+          window.BrickeneFrontend.keybindings.register({
+            key: 'Mod+k Mod+u', command: 'graph.undo', when: 'canvasFocus',
+          });
+        }""")
+
+        page.locator("#canvas-viewport").click()
+        modifier = page.evaluate("() => window.BrickeneFrontend.platform.isMacOS")
+        primary = "Meta" if modifier else "Control"
+        panel = page.locator("#port-command-input")
+        page.keyboard.press(f"{primary}+k")
+        page.keyboard.press("Escape")
+        page.keyboard.press(f"{primary}+u")
+        expect(panel).to_be_hidden()
+
+        page.keyboard.press(f"{primary}+k")
+        page.keyboard.press(f"{primary}+u")
+        expect(panel).to_be_focused()
 
     def test_canvas_viewport_has_focus_after_click_in_iframe(self, page: Page):
         """canvas-viewport in the embedded iframe gets focus after clicking.

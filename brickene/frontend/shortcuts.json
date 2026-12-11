@@ -1,373 +1,259 @@
 [
   {
-    "keys": ["a"],
-    "metaOrCtrl": true,
-    "alt": false,
-    "action": "selectAll",
-    "description": "Select all nodes and edges"
+    "key": "Mod+a",
+    "command": "graph.selectAll",
+    "when": "canvasFocus"
   },
   {
-    "keys": ["c"],
-    "metaOrCtrl": true,
-    "alt": false,
-    "action": "copySelection",
-    "description": "Copy selected nodes & edges"
+    "key": "Mod+c",
+    "command": "graph.copySelection",
+    "when": "canvasFocus"
   },
   {
-    "keys": ["v"],
-    "metaOrCtrl": true,
-    "alt": false,
-    "action": "pasteSelection",
-    "description": "Paste copied nodes & edges"
+    "key": "Mod+v",
+    "command": "graph.pasteSelection",
+    "when": "canvasFocus"
   },
   {
-    "keys": ["z"],
-    "metaOrCtrl": true,
-    "alt": false,
-    "shift": false,
-    "action": "undo",
-    "description": "Undo"
+    "key": "Mod+z",
+    "command": "graph.undo",
+    "when": "canvasFocus",
+    "repeat": true
   },
   {
-    "keys": ["y"],
-    "metaOrCtrl": true,
-    "alt": false,
-    "action": "redo",
-    "description": "Redo (Y)"
+    "key": "Mod+y",
+    "command": "graph.redo",
+    "when": "canvasFocus",
+    "repeat": true
   },
   {
-    "keys": ["z"],
-    "metaOrCtrl": true,
-    "alt": false,
-    "shift": true,
-    "action": "redo",
-    "description": "Redo (Shift+Z)"
+    "key": "Mod+Shift+z",
+    "command": "graph.redo",
+    "when": "canvasFocus",
+    "repeat": true
   },
   {
-    "keys": ["delete", "backspace"],
-    "action": "deleteSelected",
-    "description": "Delete selected graph items"
+    "key": "Delete",
+    "command": "graph.deleteSelection",
+    "when": "canvasFocus && hasSelection"
   },
   {
-    "keys": ["q"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "openPortCommand",
-    "description": "Open port command panel"
+    "key": "Backspace",
+    "command": "graph.deleteSelection",
+    "when": "canvasFocus && hasSelection"
   },
   {
-    "keys": ["q"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "openCanvasNodeCommand",
-    "description": "Open canvas node command panel"
+    "key": "q",
+    "command": "canvas.openPortCommand",
+    "when": "canvasFocus && portHovered && !canvasBusy"
   },
   {
-    "keys": ["d"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNode",
-    "args": "900",
-    "description": "Create Duplicator node"
+    "key": "Shift+q",
+    "command": "canvas.openNodeCommand",
+    "when": "canvasFocus && !canvasBusy"
   },
   {
-    "keys": ["`"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNode",
-    "args": "902",
-    "description": "Create Period node"
+    "key": "d",
+    "command": "canvas.createNode",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "900" }
   },
   {
-    "keys": ["c"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "user-1",
-    "description": "Create Carbon node on port"
+    "key": "`",
+    "command": "canvas.createNode",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "902" }
   },
   {
-    "keys": ["c"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "user-1",
-    "description": "Create Carbon node on canvas"
+    "key": "c",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "user-1" }
   },
   {
-    "keys": ["n"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "user-37",
-    "description": "Create Nitrogen node on port"
+    "key": "Shift+c",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "user-1" }
   },
   {
-    "keys": ["n"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "user-37",
-    "description": "Create Nitrogen node on canvas"
+    "key": "n",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "user-37" }
   },
   {
-    "keys": ["s"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "29",
-    "description": "Create Sulphur node on port"
+    "key": "Shift+n",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "user-37" }
   },
   {
-    "keys": ["s"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "29",
-    "description": "Create Sulphur node on canvas"
+    "key": "s",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "29" }
   },
   {
-    "keys": ["o"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "30",
-    "description": "Create Oxygen node on port"
+    "key": "Shift+s",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "29" }
   },
   {
-    "keys": ["o"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "30",
-    "description": "Create Oxygen node on canvas"
+    "key": "o",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "30" }
   },
   {
-    "keys": ["f"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "39",
-    "description": "Create Fluorine node on port"
+    "key": "Shift+o",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "30" }
   },
   {
-    "keys": ["f"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "39",
-    "description": "Create Fluorine node on canvas"
+    "key": "f",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "39" }
   },
   {
-    "keys": ["t"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "27",
-    "description": "Create Thiophene node on port"
+    "key": "Shift+f",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "39" }
   },
   {
-    "keys": ["t"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "27",
-    "description": "Create Thiophene node on canvas"
+    "key": "t",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "27" }
   },
   {
-    "keys": ["a"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "user-6",
-    "description": "Create Benzene node on port"
+    "key": "Shift+t",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "27" }
   },
   {
-    "keys": ["a"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "user-6",
-    "description": "Create Benzene node on canvas"
+    "key": "a",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "user-6" }
   },
   {
-    "keys": ["1"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "43",
-    "description": "Create Methyl (C1) node on port"
+    "key": "Shift+a",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "user-6" }
   },
   {
-    "keys": ["1"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "43",
-    "description": "Create Methyl (C1) node on canvas"
+    "key": "1",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "43" }
   },
   {
-    "keys": ["2"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "44",
-    "description": "Create Ethyl (C2) node on port"
+    "key": "Shift+[Digit1]",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "43" }
   },
   {
-    "keys": ["2"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "44",
-    "description": "Create Ethyl (C2) node on canvas"
+    "key": "2",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "44" }
   },
   {
-    "keys": ["3"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "45",
-    "description": "Create Propyl (C3) node on port"
+    "key": "Shift+[Digit2]",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "44" }
   },
   {
-    "keys": ["3"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "45",
-    "description": "Create Propyl (C3) node on canvas"
+    "key": "3",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "45" }
   },
   {
-    "keys": ["4"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "46",
-    "description": "Create Butyl (C4) node on port"
+    "key": "Shift+[Digit3]",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "45" }
   },
   {
-    "keys": ["4"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "46",
-    "description": "Create Butyl (C4) node on canvas"
+    "key": "4",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "46" }
   },
   {
-    "keys": ["5"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "47",
-    "description": "Create Pentyl (C5) node on port"
+    "key": "Shift+[Digit4]",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "46" }
   },
   {
-    "keys": ["5"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "47",
-    "description": "Create Pentyl (C5) node on canvas"
+    "key": "5",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "47" }
   },
   {
-    "keys": ["6"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "48",
-    "description": "Create Hexyl (C6) node on port"
+    "key": "Shift+[Digit5]",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "47" }
   },
   {
-    "keys": ["6"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "48",
-    "description": "Create Hexyl (C6) node on canvas"
+    "key": "6",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "48" }
   },
   {
-    "keys": ["7"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "49",
-    "description": "Create Heptyl (C7) node on port"
+    "key": "Shift+[Digit6]",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "48" }
   },
   {
-    "keys": ["7"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "49",
-    "description": "Create Heptyl (C7) node on canvas"
+    "key": "7",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "49" }
   },
   {
-    "keys": ["8"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "50",
-    "description": "Create Octyl (C8) node on port"
+    "key": "Shift+[Digit7]",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "49" }
   },
   {
-    "keys": ["8"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "50",
-    "description": "Create Octyl (C8) node on canvas"
+    "key": "8",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "50" }
   },
   {
-    "keys": ["9"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": false,
-    "action": "createNodeOnPort",
-    "args": "51",
-    "description": "Create Nonyl (C9) node on port"
+    "key": "Shift+[Digit8]",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "50" }
   },
   {
-    "keys": ["9"],
-    "metaOrCtrl": false,
-    "alt": false,
-    "shift": true,
-    "action": "createNodeOnCanvas",
-    "args": "51",
-    "description": "Create Nonyl (C9) node on canvas"
+    "key": "9",
+    "command": "canvas.createNodeOnPort",
+    "when": "canvasFocus && portHovered && !canvasBusy",
+    "args": { "brickId": "51" }
+  },
+  {
+    "key": "Shift+[Digit9]",
+    "command": "canvas.createNodeOnCanvas",
+    "when": "canvasFocus && !canvasBusy",
+    "args": { "brickId": "51" }
   }
 ]

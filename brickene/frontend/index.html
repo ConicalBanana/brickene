@@ -69,8 +69,8 @@
             <div id="component-world" class="component-world">
               <svg id="edge-layer" class="edge-layer" aria-hidden="true"></svg>
               <div id="node-container" class="node-container" aria-live="polite"></div>
+              <div id="selection-rect" class="selection-rect" aria-hidden="true"></div>
             </div>
-            <div id="selection-rect" class="selection-rect" aria-hidden="true"></div>
           </section>
 
           <section id="render-layer" class="render-layer" aria-label="Render layer">
@@ -144,6 +144,8 @@
     <script src="./scripts/geometry.js"></script>
     <script src="./scripts/nodes.js"></script>
     <script src="./scripts/edges.js"></script>
+    <script src="./scripts/shortcut-context.js"></script>
+    <script src="./scripts/commands.js"></script>
     <script src="./scripts/persistence.js"></script>
     <script src="./scripts/shortcuts.js"></script>
     <script src="./scripts/render-layer.js"></script>
@@ -266,53 +268,23 @@
           });
         }
 
-        // ── Keyboard shortcut forwarding ──────────────────────────────
-        // Arrow keys and Ctrl/Cmd+S are not used by the canvas editor but
-        // ARE used by the host page (navigation and save).  Capture them
-        // here and relay them to the parent so the host shortcuts still work
-        // while the brickene frame has focus.
-        //
-        // We run in the capture phase so we see the event before brickene's
-        // own shortcut system (shortcuts.js / dispatchShortcut).  We also
-        // stop propagation so the centralized shortcut dispatcher never sees
-        // these navigation keys — they belong exclusively to the host.
-        document.addEventListener("keydown", (event) => {
-          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-            event.stopPropagation();
-            window.parent.postMessage({
-              type: "brickene:keydown",
-              key: event.key,
-              ctrlKey: event.ctrlKey,
-              metaKey: event.metaKey,
-              shiftKey: event.shiftKey,
-              altKey: event.altKey,
-            }, "*");
-            return;
-          }
-          // Ctrl/Cmd+S (without Shift, which brickene uses for its own SMILES copy)
-          if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s") {
-            event.preventDefault();
-            event.stopPropagation();
-            window.parent.postMessage({
-              type: "brickene:keydown",
-              key: "s",
-              ctrlKey: event.ctrlKey,
-              metaKey: event.metaKey,
-              shiftKey: false,
-              altKey: false,
-            }, "*");
-          }
-        }, true); // capture phase — runs before shortcuts.js bubble-phase listeners
+        frontend.keybindings.setHostKeyHandler((event, context) => {
+          if (context.controlFocus) return false;
+          const isNavigation = event.key === "ArrowLeft" || event.key === "ArrowRight";
+          const isSave = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
+            && event.key.toLowerCase() === "s";
+          if (!isNavigation && !isSave) return false;
 
-        // ── Click-to-focus ─────────────────────────────────────────
-        // Ensure the canvas-viewport receives focus on any click inside
-        // the editor, so keyboard shortcuts activate without needing to
-        // click the menu bar first.
-        document.addEventListener("click", () => {
-          const vp = document.getElementById("canvas-viewport");
-          if (vp && document.activeElement !== vp) {
-            vp.focus();
-          }
+          if (isSave) event.preventDefault();
+          window.parent.postMessage({
+            type: "brickene:keydown",
+            key: isSave ? "s" : event.key,
+            ctrlKey: event.ctrlKey,
+            metaKey: event.metaKey,
+            shiftKey: event.shiftKey,
+            altKey: event.altKey,
+          }, "*");
+          return true;
         });
       })();
     </script>

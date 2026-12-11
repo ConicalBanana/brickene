@@ -238,23 +238,31 @@
     }
   }
 
+  function isCanvasControlTarget(target) {
+    // Port buttons are drag handles on the canvas.
+    return (frontend.isInteractiveTarget(target) && !target.closest(".node-port"))
+      || target.closest(".canvas-zoom-controls")
+      || dom.canvasContextMenu.contains(target)
+      || dom.portCommandPanel?.contains(target)
+      || dom.nodeContextMenu.contains(target)
+      || dom.edgeContextMenu.contains(target);
+  }
+
   function handleCanvasPointerDown(event) {
-    if (event.button !== 0 || dom.canvasContextMenu.contains(event.target) || dom.nodeContextMenu.contains(event.target)) {
+    const ui = frontend.getUiState();
+    if (event.button !== 0 || ui.canvasPanState || isCanvasControlTarget(event.target)) {
       return;
     }
 
-    const ui = frontend.getUiState();
     ui.canvasPanState = {
       pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      originX: ui.canvasOffset.x,
-      originY: ui.canvasOffset.y,
+      start: frontend.clientToLayerPoint(event.clientX, event.clientY),
+      origin: { ...ui.canvasOffset },
     };
 
     frontend.closeAllContextMenus();
-  event.preventDefault();
-  setInteractionGuard(true);
+    event.preventDefault();
+    setInteractionGuard(true);
     dom.canvasViewport.classList.add("is-dragging");
     dom.canvasViewport.classList.remove("is-pan-ready");
     dom.canvasViewport.setPointerCapture(event.pointerId);
@@ -262,13 +270,15 @@
 
   function handleCanvasPointerMove(event) {
     const ui = frontend.getUiState();
-    if (!ui.canvasPanState || event.pointerId !== ui.canvasPanState.pointerId) {
+    const pan = ui.canvasPanState;
+    if (!pan || event.pointerId !== pan.pointerId) {
       return;
     }
 
+    const point = frontend.clientToLayerPoint(event.clientX, event.clientY);
     ui.canvasOffset = {
-      x: ui.canvasPanState.originX + event.clientX - ui.canvasPanState.startX,
-      y: ui.canvasPanState.originY + event.clientY - ui.canvasPanState.startY,
+      x: pan.origin.x + point.x - pan.start.x,
+      y: pan.origin.y + point.y - pan.start.y,
     };
     frontend.applyViewportOffset();
     frontend.setCanvasMessage(`Canvas translated to x ${ui.canvasOffset.x}, y ${ui.canvasOffset.y}.`);
@@ -277,6 +287,7 @@
   function cancelCanvasPan() {
     const ui = frontend.getUiState();
 
+    if (ui.canvasPanState) releaseInteractionPointerCapture(ui.canvasPanState.pointerId);
     ui.canvasPanState = null;
     dom.canvasViewport.classList.remove("is-dragging");
     setInteractionGuard(false);
@@ -340,21 +351,20 @@
   }
 
   function beginMarqueeSelection(event) {
-    const point = frontend.clientToLayerPoint(event.clientX, event.clientY);
+    const startWorldPoint = frontend.clientToWorldPoint(event.clientX, event.clientY);
     const ui = frontend.getUiState();
 
     ui.componentInteraction = {
       type: "marquee",
       pointerId: event.pointerId,
-      startPoint: point,
-      endPoint: point,
+      startWorldPoint,
       moved: false,
       preserveSelection: event.shiftKey,
       baseSelectedNodeIds: [...ui.selectedNodeIds],
     };
     event.preventDefault();
     setInteractionGuard(true);
-    frontend.showSelectionBox(frontend.normalizeRect(point, point));
+    frontend.showSelectionBox(frontend.normalizeRect(startWorldPoint, startWorldPoint));
     dom.canvasViewport.setPointerCapture(event.pointerId);
   }
 
@@ -502,13 +512,14 @@
   }
 
   function moveMarqueeInteraction(event, interaction) {
-    const nextPoint = frontend.clientToLayerPoint(event.clientX, event.clientY);
-    const rect = frontend.normalizeRect(interaction.startPoint, nextPoint);
+    const pointerWorld = frontend.clientToWorldPoint(event.clientX, event.clientY);
+    const worldRect = frontend.normalizeRect(interaction.startWorldPoint, pointerWorld);
+    const threshold = 2 / frontend.getUiState().canvasScale;
 
-    interaction.endPoint = nextPoint;
-    interaction.moved = rect.right - rect.left > 2 || rect.bottom - rect.top > 2;
-    frontend.showSelectionBox(rect);
-    frontend.updateSelectionFromRect(rect, {
+    interaction.moved = worldRect.right - worldRect.left > threshold
+      || worldRect.bottom - worldRect.top > threshold;
+    frontend.showSelectionBox(worldRect);
+    frontend.updateSelectionFromRect(worldRect, {
       preserveSelection: interaction.preserveSelection,
       baseNodeIds: interaction.baseSelectedNodeIds,
     });
@@ -895,7 +906,7 @@
     dom.portCommandInput.value = "";
     dom.portCommandList.replaceChildren();
     if (options.restoreFocus) {
-      dom.canvasViewport.focus?.();
+      dom.canvasViewport.focus({ preventScroll: true });
     }
   }
 
@@ -909,7 +920,7 @@
 
       if (!templateGraph) {
         frontend.setCanvasMessage("Template has no graph to paste.");
-        closePortCommandPanel();
+        closePortCommandPanel({ restoreFocus: true });
         return false;
       }
 
@@ -925,11 +936,11 @@
         );
       } catch (_error) {
         frontend.setCanvasMessage("Failed to paste template graph.");
-        closePortCommandPanel();
+        closePortCommandPanel({ restoreFocus: true });
         return false;
       }
 
-      closePortCommandPanel();
+      closePortCommandPanel({ restoreFocus: true });
       return true;
     }
 
@@ -938,7 +949,7 @@
     if (!sourcePort) {
       const targetWorld = activePortCommand.targetWorld;
       if (!targetWorld) {
-        closePortCommandPanel();
+        closePortCommandPanel({ restoreFocus: true });
         return false;
       }
 
@@ -951,7 +962,7 @@
         `Node ${newNode.id} (${newNode.brickName}) created at (${Math.round(newNode.x)}, ${Math.round(newNode.y)}).`,
       );
       schedulePortCommandEdgeRefresh(newNode.id);
-      closePortCommandPanel();
+      closePortCommandPanel({ restoreFocus: true });
       return true;
     }
 
@@ -959,7 +970,7 @@
     const sourceSlot = frontend.findPortSlot(sourcePort.nodeId, sourcePort.slotId);
     if (!sourceNode || !sourceSlot) {
       frontend.setCanvasMessage("Port no longer exists.");
-      closePortCommandPanel();
+      closePortCommandPanel({ restoreFocus: true });
       return false;
     }
 
@@ -1009,7 +1020,7 @@
       `Node ${newNode.id} (${newNode.brickName}) created from port ${sourceNode.id}:${sourceSlot.id}.${connectMessage}`,
     );
     schedulePortCommandEdgeRefresh(newNode.id);
-    closePortCommandPanel();
+    closePortCommandPanel({ restoreFocus: true });
     return true;
   }
 
@@ -1215,6 +1226,7 @@
 
     createNodeAtContextTarget(candidate.id);
     frontend.closeAllContextMenus();
+    dom.canvasViewport.focus({ preventScroll: true });
     return true;
   }
 
@@ -1407,31 +1419,6 @@
       renderCanvasNodeMenuCandidates(queryInput.value);
     });
 
-    dom.canvasNodeCategoryMenu?.addEventListener("keydown", (event) => {
-      const queryInput = event.target.closest(".context-portal-query-input");
-
-      if (!queryInput) {
-        return;
-      }
-
-      if (event.key === "ArrowDown") {
-        event.preventDefault();
-        moveCanvasNodeMenuSelection(1);
-        return;
-      }
-
-      if (event.key === "ArrowUp") {
-        event.preventDefault();
-        moveCanvasNodeMenuSelection(-1);
-        return;
-      }
-
-      if (event.key === "Enter") {
-        event.preventDefault();
-        createSelectedCanvasNodeCandidate();
-      }
-    });
-
     dom.canvasNodeCategoryMenu?.addEventListener("mousedown", (event) => {
       if (!event.target.closest("[data-brick-id]")) {
         return;
@@ -1461,31 +1448,6 @@
         activePortCommand.selectedIndex = 0;
       }
       refreshPortCommandCandidates();
-    });
-
-    dom.portCommandInput?.addEventListener("keydown", (event) => {
-      if (event.key === "ArrowDown") {
-        event.preventDefault();
-        movePortCommandSelection(1);
-        return;
-      }
-
-      if (event.key === "ArrowUp") {
-        event.preventDefault();
-        movePortCommandSelection(-1);
-        return;
-      }
-
-      if (event.key === "Enter") {
-        event.preventDefault();
-        createNodeFromPortCommand(getSelectedPortCommandCandidate());
-        return;
-      }
-
-      if (event.key === "Escape") {
-        event.preventDefault();
-        closePortCommandPanel({ restoreFocus: true });
-      }
     });
 
     dom.portCommandList?.addEventListener("mousedown", (event) => {
@@ -1643,140 +1605,116 @@
     window.visualViewport?.addEventListener("resize", refreshLayoutAfterResize);
   }
 
-  function bindKeyboardShortcuts() {
-    // ── Register named action handlers ────────────────────────────────────
-    frontend.registerShortcutAction("selectAll", (event) => {
-      if (selectAllGraphItems()) {
-        frontend.setCanvasMessage("All nodes and edges selected.");
-      }
-      event.preventDefault();
+  function registerPanelCommands({ id, title, when, move, accept, cancel }) {
+    frontend.registerCommand({ id: `${id}.move`, title: `Move ${title} selection`, run: move });
+    frontend.registerCommand({ id: `${id}.accept`, title: `Accept ${title} selection`, run: accept });
+    frontend.keybindings.register({ key: "ArrowDown", command: `${id}.move`, when, args: 1, repeat: true });
+    frontend.keybindings.register({ key: "ArrowUp", command: `${id}.move`, when, args: -1, repeat: true });
+    frontend.keybindings.register({ key: "Enter", command: `${id}.accept`, when });
+    if (cancel) {
+      frontend.registerCommand({ id: `${id}.cancel`, title: `Close ${title}`, run: cancel });
+      frontend.keybindings.register({ key: "Escape", command: `${id}.cancel`, when });
+    }
+  }
+
+  function registerCanvasCommands() {
+    frontend.registerCommand({
+      id: "graph.selectAll",
+      title: "Select all graph items",
+      run() {
+        if (selectAllGraphItems()) frontend.setCanvasMessage("All nodes and edges selected.");
+      },
+    });
+    frontend.registerCommand({
+      id: "graph.deleteSelection",
+      title: "Delete selected graph items",
+      run() {
+        if (!deleteSelectedGraphItems()) frontend.setCanvasMessage("Select nodes or edges to delete.");
+      },
+    });
+    frontend.registerCommand({
+      id: "canvas.openPortCommand",
+      title: "Open port command panel",
+      isEnabled: (_args, context) => context.portHovered && !context.canvasBusy,
+      run: () => openPortCommandPanel(frontend.getUiState().hoveredPort),
+    });
+    frontend.registerCommand({
+      id: "canvas.openNodeCommand",
+      title: "Open canvas node command panel",
+      isEnabled: (_args, context) => !context.canvasBusy,
+      run: openCanvasNodeCommandPanel,
     });
 
-    frontend.registerShortcutAction("copySelection", (event) => {
-      event.preventDefault();
-      void frontend.copySelection()
-        .then((result) => {
-          if (!result.copied) {
-            frontend.setCanvasMessage("Select nodes or edges to copy.");
-            return;
-          }
-          frontend.setCanvasMessage(`Copied ${result.nodeCount} node(s) and ${result.edgeCount} edge(s).`);
-        })
-        .catch(() => { frontend.setCanvasMessage("Copy failed."); });
-    });
-
-    frontend.registerShortcutAction("pasteSelection", (event) => {
-      event.preventDefault();
-      void frontend.pasteSelection()
-        .then((result) => {
-          frontend.setCanvasMessage(`Pasted ${result.nodeCount} node(s) and ${result.edgeCount} edge(s).`);
-        })
-        .catch((error) => {
-          frontend.setCanvasMessage(error instanceof Error ? error.message : "Paste failed.");
-        });
-    });
-
-    frontend.registerShortcutAction("undo", (event) => {
-      event.preventDefault();
-      frontend.setCanvasMessage(frontend.undo() ? "Undo applied." : "Nothing to undo.");
-    });
-
-    frontend.registerShortcutAction("redo", (event) => {
-      event.preventDefault();
-      frontend.setCanvasMessage(frontend.redo() ? "Redo applied." : "Nothing to redo.");
-    });
-
-    frontend.registerShortcutAction("deleteSelected", (event) => {
-      if (deleteSelectedGraphItems()) {
-        event.preventDefault();
-      }
-    });
-
-    frontend.registerShortcutAction("openPortCommand", (event) => {
-      if (frontend.getUiState().componentInteraction || frontend.getUiState().canvasPanState) {
-        return;
-      }
-      if (openPortCommandPanel(frontend.getUiState().hoveredPort)) {
-        event.preventDefault();
-      }
-    });
-
-    frontend.registerShortcutAction("openCanvasNodeCommand", (event) => {
-      if (frontend.getUiState().componentInteraction || frontend.getUiState().canvasPanState) {
-        return;
-      }
-      if (openCanvasNodeCommandPanel()) {
-        event.preventDefault();
-      }
-    });
-
-    frontend.registerShortcutAction("copySmiles", (event) => {
-      event.preventDefault();
-      void frontend.copyGraphAsSmiles()
-        .then(() => { frontend.setCanvasMessage("Copied graph as SMILES."); })
-        .catch((error) => {
-          frontend.setCanvasMessage(error instanceof Error ? error.message : "SMILES export failed.");
-        });
-    });
-
-    frontend.registerShortcutAction("createNode", (event, brickId) => {
-      event.preventDefault();
-      createNodeFromPort(String(brickId));
-    });
-
-    frontend.registerShortcutAction("createNodeOnPort", (event, brickId) => {
-      event.preventDefault();
-      createNodeOnPortOnly(String(brickId));
-    });
-
-    frontend.registerShortcutAction("createNodeOnCanvas", (event, brickId) => {
-      event.preventDefault();
-      createNodeAtViewportCenter(String(brickId));
-    });
-
-    // ── Load shortcut definitions from the external config ────────────────
-    fetch("./shortcuts.json")
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error(`Failed to load shortcuts.json (${response.status})`);
-        }
-        return response.json();
-      })
-      .then((config) => { frontend.loadShortcutConfig(config); })
-      .catch((error) => {
-        console.warn("[canvas] Could not load shortcut config:", error);
+    const createCommands = [
+      ["canvas.createNode", "Create node", createNodeFromPort],
+      ["canvas.createNodeOnPort", "Create node on port", createNodeOnPortOnly],
+      ["canvas.createNodeOnCanvas", "Create node on canvas", createNodeAtViewportCenter],
+    ];
+    for (const [id, title, create] of createCommands) {
+      frontend.registerCommand({
+        id, title,
+        isEnabled: (args, context) => (
+          (typeof args?.brickId === "string" && args.brickId.length > 0 || Number.isFinite(args?.brickId))
+          && (id !== "canvas.createNodeOnPort" || context.portHovered)
+          && !context.canvasBusy
+        ),
+        run: ({ brickId }) => create(String(brickId)),
       });
-
-    // ── Space (stateful hold — not suitable for pure registry dispatch) ──
-    document.addEventListener("keydown", (event) => {
-      if (frontend.shouldIgnoreKeyboardShortcut(event.target)) {
-        return;
-      }
-      if (!frontend.dispatchShortcut(event) && event.code === "Space") {
-        frontend.getUiState().isSpacePressed = true;
-        syncPanShortcutState();
-      }
+    }
+    registerPanelCommands({
+      id: "portCommand",
+      title: "port command panel",
+      when: "portCommandFocus",
+      move: movePortCommandSelection,
+      accept: () => createNodeFromPortCommand(getSelectedPortCommandCandidate()),
+      cancel: () => closePortCommandPanel({ restoreFocus: true }),
     });
-
-    document.addEventListener("keyup", (event) => {
-      // Always release the space lock, even when focus moved to an input.
-      if (event.code === "Space") {
-        frontend.getUiState().isSpacePressed = false;
-        syncPanShortcutState();
-        return;
-      }
-      if (frontend.shouldIgnoreKeyboardShortcut(event.target)) {
-        return;
-      }
+    registerPanelCommands({
+      id: "nodeCommand",
+      title: "node search",
+      when: "nodeCommandFocus",
+      move: moveCanvasNodeMenuSelection,
+      accept: createSelectedCanvasNodeCandidate,
     });
+  }
 
-    window.addEventListener("blur", () => {
-      const ui = frontend.getUiState();
-      ui.isSpacePressed = false;
-      closePortCommandPanel();
+  function releaseSpacePan() {
+    const ui = frontend.getUiState();
+    if (!ui.isSpacePressed) return;
+
+    ui.isSpacePressed = false;
+    if (ui.canvasPanState) {
       cancelCanvasPan();
-      cancelActiveInteraction();
+    } else {
       syncPanShortcutState();
+    }
+  }
+
+  function bindKeyboardShortcuts() {
+    registerCanvasCommands();
+    frontend.keybindingsReady = frontend.keybindings.initialize({
+      onKeydown(event, context) {
+        if (event.code !== "Space") return;
+
+        const ui = frontend.getUiState();
+        if (!ui.isSpacePressed && !event.repeat && context.canvasFocus && !context.canvasBusy
+            && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+          ui.isSpacePressed = true;
+          syncPanShortcutState();
+        }
+        if (ui.isSpacePressed) event.preventDefault();
+      },
+      onKeyup(event) {
+        if (event.code === "Space") releaseSpacePan();
+      },
+      onFocusChange(context) {
+        if (!context.canvasFocus) releaseSpacePan();
+      },
+      onReset() {
+        releaseSpacePan();
+        closePortCommandPanel();
+        cancelActiveInteraction();
+      },
     });
   }
 
@@ -1797,15 +1735,12 @@
 
     dom.canvasViewport.addEventListener("pointerdown", (event) => {
       const ui = frontend.getUiState();
-      if (
-        ui.isSpacePressed
-        || event.target.closest(".canvas-zoom-controls")
-        || dom.canvasContextMenu.contains(event.target)
-        || dom.portCommandPanel?.contains(event.target)
-        || dom.nodeContextMenu.contains(event.target)
-        || dom.edgeContextMenu.contains(event.target)
-      ) {
+      if (ui.isSpacePressed || isCanvasControlTarget(event.target)) {
         return;
+      }
+
+      if (event.button === 0 || event.button === 2) {
+        dom.canvasViewport.focus({ preventScroll: true });
       }
 
       const edgeId = frontend.findEdgeAtClientPoint(event.clientX, event.clientY);
@@ -1851,7 +1786,6 @@
         const slotId = Number(portElement.dataset.slotId);
         frontend.selectOnlyNode(nodeId);
         event.preventDefault();
-        setInteractionGuard(true);
         frontend.beginEdgeDrag(event, nodeId, slotId);
         return;
       }
@@ -1949,6 +1883,8 @@
   }
 
   function bootstrap() {
+    if (frontend.keybindingsReady) return;
+
     frontend.seedGraphState();
     frontend.renderSubmenu("file", document.querySelector('.menu-button[data-menu="file"]'));
     dom.submenuDropdown.classList.add("is-open");
@@ -1960,6 +1896,9 @@
     bindMenuEvents();
     bindKeyboardShortcuts();
     bindViewportEvents();
+    if (window.parent === window && document.activeElement === document.body) {
+      dom.canvasViewport.focus({ preventScroll: true });
+    }
   }
 
   frontend.syncPanShortcutState = syncPanShortcutState;

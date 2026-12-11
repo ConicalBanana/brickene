@@ -73,11 +73,11 @@
     };
   }
 
-  function showSelectionBox(rect) {
-    dom.selectionRect.style.left = `${rect.left}px`;
-    dom.selectionRect.style.top = `${rect.top}px`;
-    dom.selectionRect.style.width = `${rect.right - rect.left}px`;
-    dom.selectionRect.style.height = `${rect.bottom - rect.top}px`;
+  function showSelectionBox(worldRect) {
+    dom.selectionRect.style.left = `${worldRect.left}px`;
+    dom.selectionRect.style.top = `${worldRect.top}px`;
+    dom.selectionRect.style.width = `${worldRect.right - worldRect.left}px`;
+    dom.selectionRect.style.height = `${worldRect.bottom - worldRect.top}px`;
     dom.selectionRect.classList.add("is-visible");
   }
 
@@ -85,17 +85,10 @@
     dom.selectionRect.classList.remove("is-visible");
   }
 
-  function updateSelectionFromRect(localRect, options = {}) {
-    const { canvasOffset, canvasScale } = frontend.getUiState();
+  function updateSelectionFromRect(worldRect, options = {}) {
     const { nodes } = frontend.getGraphState();
     const preserveSelection = Boolean(options.preserveSelection);
     const baseNodeIds = Array.isArray(options.baseNodeIds) ? options.baseNodeIds : [];
-    const worldRect = {
-      left: (localRect.left - canvasOffset.x) / canvasScale,
-      top: (localRect.top - canvasOffset.y) / canvasScale,
-      right: (localRect.right - canvasOffset.x) / canvasScale,
-      bottom: (localRect.bottom - canvasOffset.y) / canvasScale,
-    };
 
     const nextSelection = nodes
       .filter((node) => {

@@ -53,6 +53,31 @@ You could open frontend+backend using the quick-start script:
 - `CMD/Ctrl + C`: Copy selected node(s) and edge(s).
 - `CMD/Ctrl + V`: Paste selected node(s) and edge(s).
 
+Default keybindings map a `key` to a command ID, with optional `when`, `args`,
+and `repeat` fields. Use `Mod` for Cmd
+on macOS and Ctrl elsewhere, brackets for a physical key such as `[Digit1]`,
+and a space between strokes for a chord. The `when` clause supports context
+keys such as `canvasFocus`, `inputFocus`, and `portHovered`, with `!`, `&&`,
+`||`, and parentheses. [Default keybindings](brickene/frontend/shortcuts.json)
+
+From the editor console, the following replaces your custom rules for this
+origin. A leading `-` on a command removes its binding for the given key.
+
+```js
+const { keybindings } = window.BrickeneFrontend;
+keybindings.setUser([
+  { key: "Mod+z", command: "-graph.undo" },
+  { key: "Mod+k Mod+u", command: "graph.undo", when: "canvasFocus" },
+]);
+```
+
+Use `keybindings.getUser()` to read the saved rules, `keybindings.list()` to
+inspect the current bindings in precedence order, and `keybindings.listConflicts()`
+to find overlapping keys or chord prefixes in the current context. Use
+`keybindings.setUser([])` to restore the defaults. Frontend features can add commands with
+`registerCommand({ id, title, run })` and bind them with `keybindings.register()`.
+Both registration methods return a function that removes the registration.
+
 ### Makefile usage
 
 [`Makefile`](https://github.com/ConicalBanana/brickene/blob/main/Makefile) contains a lot of functions for faster development.
@@ -145,31 +170,6 @@ the same as:
 ```bash
 make check-codestyle && make test && make check-safety
 ```
-
-</p>
-</details>
-
-<details>
-<summary>Docker</summary>
-<p>
-
-```bash
-make docker-build
-```
-
-which is equivalent to:
-
-```bash
-make docker-build VERSION=latest
-```
-
-Remove docker image with
-
-```bash
-make docker-remove
-```
-
-More information [about docker](https://github.com/Undertone0809/python-package-template/tree/main/%7B%7B%20cookiecutter.project_name%20%7D%7D/docker).
 
 </p>
 </details>

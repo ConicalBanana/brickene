@@ -11,12 +11,9 @@ else
     TEST_COMMAND := PYTHONPATH=$(PYTHONPATH) poetry run pytest -c pyproject.toml --cov-report=html --cov=brickene tests/
 endif
 
-#* Docker variables
-IMAGE := brickene
-VERSION := latest
 POETRY_EXPORT_PLUGIN := poetry-plugin-export
 
-.PHONY: lock install pre-commit-install formatting test check-codestyle lint install-docs start-docs docker-build docker-remove cleanup help
+.PHONY: lock install pre-commit-install formatting test check-codestyle lint install-docs start-docs cleanup help
 
 define ensure_poetry_export_plugin
 	@if ! poetry help export >/dev/null 2>&1; then \
@@ -56,20 +53,6 @@ install-docs:
 start-docs:
 	cd docs && npm run docs:dev
 
-# Example: make docker-build VERSION=latest
-# Example: make docker-build IMAGE=some_name VERSION=0.1.0
-docker-build:
-	@echo Building docker $(IMAGE):$(VERSION) ...
-	docker build \
-		-t $(IMAGE):$(VERSION) . \
-		-f ./docker/Dockerfile --no-cache
-
-# Example: make docker-remove VERSION=latest
-# Example: make docker-remove IMAGE=some_name VERSION=0.1.0
-docker-remove:
-	@echo Removing docker $(IMAGE):$(VERSION) ...
-	docker rmi -f $(IMAGE):$(VERSION)
-
 cleanup:
 	find . | grep -E "(__pycache__|\.pyc|\.pyo$$)" | xargs rm -rf
 	find . | grep -E ".DS_Store" | xargs rm -rf
@@ -88,7 +71,5 @@ help:
 	@echo "lint                                      Run the tests and check the codebase for style issues."
 	@echo "docs install                              Install the documentation server."
 	@echo "docs start                                Run the docs server."
-	@echo "docker-build                              Build the docker image."
-	@echo "docker-remove                             Remove the docker image."
 	@echo "cleanup                                   Clean the project directory."
 	@echo "help                                      Display this help message."

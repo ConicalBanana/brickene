@@ -170,13 +170,15 @@
 
   function getNextPortIndex(smiles) {
     const matches = String(smiles || "").matchAll(/\[\*:(\d+)\]/g);
-    let maxPortIndex = 0;
+    const usedPortIndices = new Set();
 
     for (const match of matches) {
-      maxPortIndex = Math.max(maxPortIndex, Number(match[1]));
+      usedPortIndices.add(Number(match[1]));
     }
 
-    return maxPortIndex + 1;
+    let portIndex = 1;
+    while (usedPortIndices.has(portIndex)) portIndex += 1;
+    return portIndex;
   }
 
   async function readCurrentSmiles() {

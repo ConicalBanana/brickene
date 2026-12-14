@@ -1,17 +1,18 @@
-# brickene
+# BRICKENE
 
 <div align="center">
 
-[![Build status](https://github.com/ConicalBanana/brickene/workflows/build/badge.svg?branch=main&event=push)](https://github.com/ConicalBanana/brickene/actions?query=workflow%3Abuild)
-[![Python Version](https://img.shields.io/pypi/pyversions/brickene.svg)](https://pypi.org/project/brickene/)
-[![Dependencies Status](https://img.shields.io/badge/dependencies-up%20to%20date-brightgreen.svg)](https://github.com/ConicalBanana/brickene/pulls?utf8=%E2%9C%93&q=is%3Apr%20author%3Aapp%2Fdependabot)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/images/logo-dark.svg">
+  <img src="assets/images/logo.svg" alt="Brickene logo" width="160">
+</picture>
+
+[![Build status](https://github.com/ConicalBanana/brickene/actions/workflows/build.yml/badge.svg?branch=main&event=push)](https://github.com/ConicalBanana/brickene/actions/workflows/build.yml)
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
-[![Pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit&logoColor=white)](https://github.com/ConicalBanana/brickene/blob/main/.pre-commit-config.yaml)
 [![Semantic Versions](https://img.shields.io/badge/%20%20%F0%9F%93%A6%F0%9F%9A%80-semantic--versions-e10079.svg)](https://github.com/ConicalBanana/brickene/releases)
 [![License](https://img.shields.io/github/license/ConicalBanana/brickene)](https://github.com/ConicalBanana/brickene/blob/main/LICENSE)
-![Coverage Report](assets/images/coverage.svg)
 
-brickene – Building block-based molecule drawing software
+brickene – A visual editor for assembling molecules from reusable building blocks.
 
 ![Preview image](./assets/images/preview.png)
 
@@ -19,39 +20,39 @@ brickene – Building block-based molecule drawing software
 
 ## Quick start
 
-Conda package manager is recommended. Create a conda environment.
+Install Brickene from the repository in a Python 3.11 environment.
 
 ```bash
-conda create -n brickene python==3.11
-```
-
-Activate conda environment and install poetry
-
-```bash
+conda create -n brickene python=3.11
 conda activate brickene
-pip install poetry
-```
-
-Then you can install `brickene` using the following comamnd:
-
-```bash
+python -m pip install poetry
 make install
 ```
 
-You could open frontend+backend using the quick-start script:
+From the repository root, start the backend and frontend in separate terminals.
 
 ```bash
-./start.sh
+poetry run python -m brickene
 ```
 
-### Keyboard shortcut
+```bash
+python -m http.server 8081 --bind 127.0.0.1 --directory brickene/frontend
+```
 
-- `Q` when cursor is on a port: Create a new node from a port.
-- `Delete`: Delete a selected node/edge.
-- `shift + Q`: Create a new node on the canvas.
-- `CMD/Ctrl + A`: Select all node.
-- `CMD/Ctrl + C`: Copy selected node(s) and edge(s).
-- `CMD/Ctrl + V`: Paste selected node(s) and edge(s).
+Open the [editor](http://127.0.0.1:8081/index.html). The backend reads built-in nodes from a
+local `db.sqlite3` catalog. To use an existing system catalog at another path, pass
+`--brick-db-path PATH` to the backend command.
+
+### Keyboard shortcuts
+
+These shortcuts work when the canvas has focus.
+
+- `Q` while hovering over a port opens the port command panel.
+- `Shift+Q` opens the canvas node command panel.
+- `Delete` or `Backspace` deletes selected nodes and edges.
+- `Cmd/Ctrl+A` selects all nodes and edges.
+- `Cmd/Ctrl+C` copies selected nodes and edges.
+- `Cmd/Ctrl+V` pastes copied nodes and edges.
 
 Default keybindings map a `key` to a command ID, with optional `when`, `args`,
 and `repeat` fields. Use `Mod` for Cmd
@@ -78,160 +79,33 @@ to find overlapping keys or chord prefixes in the current context. Use
 `registerCommand({ id, title, run })` and bind them with `keybindings.register()`.
 Both registration methods return a function that removes the registration.
 
-### Makefile usage
+### Development commands
 
-[`Makefile`](https://github.com/ConicalBanana/brickene/blob/main/Makefile) contains a lot of functions for faster development.
+- `make format` formats Python code and applies Ruff fixes.
+- `make check-codestyle` checks Python formatting and lint rules with Ruff.
+- `make test` runs the tests and generates coverage reports.
+- `make lint` runs the tests and style checks.
+- `make cleanup` removes caches and build artifacts.
 
-
-<details>
-<summary>Install all dependencies and pre-commit hooks</summary>
-<p>
-
-Install requirements:
-
-```bash
-make install
-```
-
-Pre-commit hooks coulb be installed after `git init` via
-
-```bash
-make pre-commit-install
-```
-
-</p>
-</details>
-
-<details>
-<summary>Codestyle and type checks</summary>
-<p>
-
-Automatic formatting uses `ruff`.
-
-```bash
-make format
-```
-
-Codestyle checks only, without rewriting files:
-
-```bash
-make check-codestyle
-```
-
-> Note: `check-codestyle` uses `ruff` and `darglint` library
-
-</p>
-</details>
-
-<details>
-<summary>Code security</summary>
-<p>
-
-> If this command is not selected during installation, it cannnot be used.
-
-```bash
-make check-safety
-```
-
-This command launches `Poetry` integrity checks as well as identifies security issues with `Safety` and `Bandit`.
-
-```bash
-make check-safety
-```
-
-</p>
-</details>
-
-<details>
-<summary>Tests with coverage badges</summary>
-<p>
-
-Run `pytest`
-
-```bash
-make test
-```
-
-</p>
-</details>
-
-<details>
-<summary>All linters</summary>
-<p>
-
-Of course there is a command to run all linters in one:
-
-```bash
-make lint
-```
-
-the same as:
-
-```bash
-make check-codestyle && make test && make check-safety
-```
-
-</p>
-</details>
-
-<details>
-<summary>Cleanup</summary>
-<p>
-Delete pycache files
-
-```bash
-make pycache-remove
-```
-
-Remove package build
-
-```bash
-make build-remove
-```
-
-Delete .DS_STORE files
-
-```bash
-make dsstore-remove
-```
-
-Remove .mypycache
-
-```bash
-make mypycache-remove
-```
-
-Or to remove all above run:
-
-```bash
-make cleanup
-```
-
-</p>
-</details>
+Browser tests need Playwright with Chromium and a running frontend and backend.
+The [build workflow](.github/workflows/build.yml) shows how CI installs these dependencies
+and creates a test catalog.
 
 ## 🛡 License
 
-[![License](https://img.shields.io/github/license/ConicalBanana/brickene)](https://github.com/ConicalBanana/brickene/blob/main/LICENSE)
-
-This project is licensed under the terms of the `MIT` license. See [LICENSE](https://github.com/ConicalBanana/brickene/blob/main/LICENSE) for more details.
+Brickene is licensed under the [MIT License](LICENSE).
 
 ## 📃 Citation
 
 ```bibtex
 @misc{brickene,
-  author = {none},
-  title = {brickene – A flow-graph based visual builder for block-assembled organic molecules.},
+  title = {brickene – A visual editor for assembling molecules from reusable building blocks.},
   year = {2026},
-  publisher = {GitHub},
-  journal = {GitHub repository},
   howpublished = {\url{https://github.com/ConicalBanana/brickene}}
 }
 ```
 
-## Credits 
-
-## [![🚀 Your next Python package needs a bleeding-edge project structure.](https://img.shields.io/badge/P3G-%F0%9F%9A%80-brightgreen)](https://github.com/Undertone0809/python-package-template)
+## Credits
 
 - This project was generated with [P3G](https://github.com/Undertone0809/P3G)
 

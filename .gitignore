@@ -5,6 +5,9 @@ brickene/frontend/assets/raw_brick_smiles.json
 brickene/frontend/assets/*py
 *.backup
 
+# Cookiecutter
+cookiecutter-config-file.yml
+
 # MacOS
 .DS_Store
 

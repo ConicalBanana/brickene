@@ -16,11 +16,6 @@
     || (/\/graph\/render\/?$/.test(renderApiUrl)
       ? renderApiUrl.replace(/\/graph\/render\/?$/, "/version")
       : "http://127.0.0.1:8765/version");
-  const marvinPort = runtimeUrl.searchParams.get("marvinPort");
-  const marvinWebUrl = (
-    runtimeUrl.searchParams.get("marvinUrl")
-    || (marvinPort ? `http://127.0.0.1:${marvinPort}` : "http://127.0.0.1:8080")
-  ).replace(/\/$/, "");
   const brickConfigApiUrl = runtimeUrl.searchParams.get("brickConfigApiUrl")
     || (/\/graph\/render\/?$/.test(renderApiUrl)
       ? renderApiUrl.replace(/\/graph\/render\/?$/, "/bricks/preview")
@@ -34,7 +29,6 @@
 
     wizardUrl.searchParams.set("brickConfigApiUrl", brickConfigApiUrl);
     wizardUrl.searchParams.set("brickApiUrl", brickApiUrl);
-    wizardUrl.searchParams.set("marvinUrl", marvinWebUrl);
     return wizardUrl.toString();
   })();
 
@@ -43,7 +37,6 @@
 
     managerUrl.searchParams.set("brickApiUrl", brickApiUrl);
     managerUrl.searchParams.set("brickConfigApiUrl", brickConfigApiUrl);
-    managerUrl.searchParams.set("marvinUrl", marvinWebUrl);
     return managerUrl.toString();
   })();
 
@@ -86,7 +79,7 @@
     stateMap: {
       file: "File actions can open, save, and export graph configurations.",
       edit: "Edit actions will target node and edge operations.",
-      node: "Node controls can create nodes directly or open the external node wizard.",
+      node: "Node controls can create nodes directly or open the node wizard.",
       view: "View controls will tune the integral canvas workspace.",
     },
     renderApiUrl,
@@ -95,7 +88,6 @@
     brickConfigApiUrl,
     brickRenderApiUrl,
     versionApiUrl,
-    marvinWebUrl,
     nodeWizardUrl,
     nodeManagerUrl,
     templateWizardUrl,

@@ -22,7 +22,8 @@ brickene – A visual editor for assembling molecules from reusable building blo
 
 ## Quick start
 
-Install Brickene from the repository in a Python 3.11 environment.
+Install Brickene from the repository with Python 3.11 and npm. The Node Wizard uses the
+locally installed [ReShiki](https://reshiki.com/) browser editor, which requires WebGPU or WebGL2.
 
 ```bash
 conda create -n brickene python=3.11
@@ -107,7 +108,7 @@ Brickene is licensed under the [MIT License](LICENSE).
 }
 ```
 
-## Credits
+## Acknowledgement
 
 - This project was generated with [P3G](https://github.com/Undertone0809/P3G)
 

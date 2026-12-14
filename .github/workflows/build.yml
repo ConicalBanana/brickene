@@ -27,6 +27,7 @@ jobs:
           poetry env use python
           poetry install --no-interaction
           poetry run python -m pip install 'httpx==0.28.1' 'playwright==1.65.3'
+          npm ci --prefix brickene/frontend --ignore-scripts
 
       - name: Build wheel and source distribution
         run: poetry build

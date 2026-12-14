@@ -57,7 +57,7 @@ body.node-wizard-page {
 
 .node-wizard-main {
   display: grid;
-  grid-template-columns: minmax(480px, 1.45fr) minmax(360px, 0.95fr);
+  grid-template-columns: minmax(1076px, 1fr) minmax(360px, 0.38fr);
   gap: 1rem;
   padding: 1rem;
   min-height: calc(100vh - var(--menu-height));
@@ -95,11 +95,13 @@ body.node-wizard-page {
 
 .node-wizard-editor-body {
   display: flex;
+  overflow-x: auto;
 }
 
-.node-wizard-marvin-host {
+.node-wizard-editor-host {
   flex: 1;
-  min-height: 700px;
+  min-width: 1042px;
+  min-height: 682px;
   border: 1px solid var(--accent);
   background: #ffffff;
   overflow: hidden;
@@ -251,13 +253,11 @@ body.node-wizard-page {
   .menu-state.node-wizard-status-wrap p {
     text-align: left;
   }
+}
 
+@media (max-width: 1500px) {
   .node-wizard-main {
-    grid-template-columns: 1fr;
-  }
-
-  .node-wizard-marvin-host {
-    min-height: 520px;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -281,9 +281,5 @@ body.node-wizard-page {
 
   .node-wizard-port-actions {
     width: 100%;
-  }
-
-  .node-wizard-marvin-host {
-    min-height: 420px;
   }
 }

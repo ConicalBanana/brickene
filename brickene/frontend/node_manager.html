@@ -11,17 +11,11 @@
         const runtimeUrl = new URL(window.location.href);
         const brickApiUrl = runtimeUrl.searchParams.get("brickApiUrl")
           || "http://127.0.0.1:8765/bricks";
-        const marvinPort = runtimeUrl.searchParams.get("marvinPort");
-        const marvinWebUrl = (
-          runtimeUrl.searchParams.get("marvinUrl")
-          || (marvinPort ? `http://127.0.0.1:${marvinPort}` : "http://127.0.0.1:8080")
-        ).replace(/\/$/, "");
         const brickConfigApiUrl = runtimeUrl.searchParams.get("brickConfigApiUrl")
           || "http://127.0.0.1:8765/bricks/preview";
 
         window.BrickeneNodeManagerConfig = {
           brickApiUrl,
-          marvinWebUrl,
           brickConfigApiUrl,
         };
       })();

@@ -276,10 +276,6 @@
     wizardBase.searchParams.set("brickApiUrl", brickApiUrl);
     wizardBase.searchParams.set("brickConfigApiUrl", config.brickConfigApiUrl || `${brickApiUrl}/preview`);
 
-    if (config.marvinWebUrl) {
-      wizardBase.searchParams.set("marvinUrl", config.marvinWebUrl);
-    }
-
     for (const [key, value] of Object.entries(params)) {
       if (value != null) {
         wizardBase.searchParams.set(key, String(value));
@@ -299,7 +295,7 @@
     state.wizardWindow = window.open(
       url,
       "brickene-node-wizard",
-      "width=1280,height=900,resizable=yes,scrollbars=yes",
+      "width=1520,height=960,resizable=yes,scrollbars=yes",
     );
   }
 

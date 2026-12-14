@@ -9,44 +9,17 @@
     <script>
       (() => {
         const runtimeUrl = new URL(window.location.href);
-        const marvinPort = runtimeUrl.searchParams.get("marvinPort");
-        const marvinAssetUrl = (
-          runtimeUrl.searchParams.get("marvinUrl")
-          || (marvinPort ? `http://127.0.0.1:${marvinPort}` : "http://127.0.0.1:8080")
-        ).replace(/\/$/, "");
-        const marvinUrl = `${marvinAssetUrl}/`;
         const brickConfigApiUrl = runtimeUrl.searchParams.get("brickConfigApiUrl")
           || "http://127.0.0.1:8765/bricks/preview";
         const brickApiUrl = runtimeUrl.searchParams.get("brickApiUrl")
           || (/\/bricks\/preview\/?$/.test(brickConfigApiUrl)
             ? brickConfigApiUrl.replace(/\/bricks\/preview\/?$/, "/bricks")
             : "http://127.0.0.1:8765/bricks");
-        const marvinScriptUrls = [
-          `${marvinAssetUrl}/libs/react.production.min.js`,
-          `${marvinAssetUrl}/libs/react-dom.production.min.js`,
-          `${marvinAssetUrl}/marvin.js`,
-          `${marvinAssetUrl}/marvin-extensions/marvinDefaultSettings.js`,
-          `${marvinAssetUrl}/marvin-extensions/marvinLocalStorage.js`,
-        ];
-
         window.BrickeneNodeWizardConfig = {
-          marvinUrl,
           brickApiUrl,
           brickConfigApiUrl,
           editBrickId: runtimeUrl.searchParams.get("editBrickId") || null,
         };
-        window.BrickeneNodeWizardMarvinReady = marvinScriptUrls.reduce(
-          (promise, scriptUrl) => promise.then(
-            () => new Promise((resolve, reject) => {
-              const script = document.createElement("script");
-              script.src = scriptUrl;
-              script.onload = () => resolve(scriptUrl);
-              script.onerror = () => reject(new Error(`Failed to load ${scriptUrl}.`));
-              document.head.append(script);
-            })
-          ),
-          Promise.resolve(),
-        );
       })();
     </script>
     <script src="./node_wizard.js" defer></script>
@@ -65,8 +38,7 @@
           </div>
 
           <div class="menu-state node-wizard-status-wrap" aria-live="polite">
-            <span class="state-badge">External editor</span>
-            <p id="wizard-status" class="node-inline-config-feedback">Loading Marvin editor.</p>
+            <p id="wizard-status" class="node-inline-config-feedback">Loading ReShiki.</p>
           </div>
         </div>
       </header>
@@ -74,11 +46,11 @@
       <main class="node-wizard-main" aria-label="Node wizard workspace">
         <section class="node-wizard-panel node-wizard-editor-panel" aria-label="Chemical editor panel">
           <div class="node-wizard-panel-header">
-            <p class="brand-label">Marvin</p>
+            <p class="brand-label">ReShiki</p>
             <h2>Chemical structure</h2>
           </div>
           <div class="node-wizard-panel-body node-wizard-editor-body">
-            <div id="wizard-marvin-host" class="node-wizard-marvin-host" aria-label="Chemical drawing area"></div>
+            <div id="wizard-editor-host" class="node-wizard-editor-host" aria-label="Chemical drawing area"></div>
           </div>
         </section>
 

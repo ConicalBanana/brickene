@@ -28,6 +28,7 @@ lock:
 
 install:
 	poetry install -n
+	npm ci --prefix brickene/frontend --ignore-scripts
 pre-commit-install:
 	poetry run pre-commit install
 

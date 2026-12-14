@@ -1,24 +1,18 @@
 (() => {
   const config = window.BrickeneNodeWizardConfig || {};
-  const STORAGE_UID = 0;
   const DEFAULT_NAME = "User defined";
   const DEFAULT_PORT_TYPE = "SKELETON";
   const BRICK_TYPE_OPTIONS = ["SKELETON", "SIDE_CHAIN", "SUBSTITUENT", "BRIDGE"];
-  const APPEND_IMPORT_OPTIONS = {
-    clearCanvas: false,
-    select: true,
-    throwError: false,
-  };
   const editBrickId = config.editBrickId || null;
   const runtimeState = {
-    marvinRef: null,
+    editor: null,
     baseDefinition: null,
     isBusy: false,
   };
 
   const dom = {
     status: document.getElementById("wizard-status"),
-    marvinHost: document.getElementById("wizard-marvin-host"),
+    editorHost: document.getElementById("wizard-editor-host"),
     form: document.getElementById("wizard-form"),
     nameInput: document.getElementById("wizard-node-name"),
     aliasInput: document.getElementById("wizard-node-alias"),
@@ -39,10 +33,12 @@
 
   function setBusy(isBusy) {
     runtimeState.isBusy = isBusy;
-    dom.addPortButton.disabled = isBusy;
-    dom.generateButton.disabled = isBusy;
-    dom.saveButton.disabled = isBusy;
-    dom.sendButton.disabled = isBusy;
+    const disabled = isBusy || !runtimeState.editor;
+    dom.editorHost.inert = isBusy;
+    dom.addPortButton.disabled = disabled;
+    dom.generateButton.disabled = disabled;
+    dom.saveButton.disabled = disabled;
+    dom.sendButton.disabled = disabled;
   }
 
   function renderEmptyPortState(message) {
@@ -168,41 +164,29 @@
     dom.jsonOutput.value = definition ? `${JSON.stringify(definition, null, 2)}\n` : "";
   }
 
-  function getNextPortIndex(smiles) {
-    const matches = String(smiles || "").matchAll(/\[\*:(\d+)\]/g);
-    const usedPortIndices = new Set();
-
-    for (const match of matches) {
-      usedPortIndices.add(Number(match[1]));
-    }
+  function getNextPortIndex(atoms) {
+    const usedPortIndices = new Set(
+      atoms.filter((atom) => atom.element === "*").map((atom) => atom.map_num),
+    );
 
     let portIndex = 1;
     while (usedPortIndices.has(portIndex)) portIndex += 1;
     return portIndex;
   }
 
-  async function readCurrentSmiles() {
-    if (!runtimeState.marvinRef || runtimeState.marvinRef.isEmpty()) {
-      return "";
-    }
-
-    const exportPayload = await runtimeState.marvinRef.exportDocument("SMILES");
-    return exportPayload?.content?.trim() || "";
-  }
-
   async function exportSmiles() {
-    if (!runtimeState.marvinRef) {
-      throw new Error("Marvin editor is still loading.");
+    if (!runtimeState.editor) {
+      throw new Error("ReShiki is not ready.");
     }
 
-    const exportPayload = await runtimeState.marvinRef.exportDocument("SMILES");
-    const smiles = exportPayload?.content?.trim();
-
-    if (!smiles) {
-      throw new Error("Draw a structure before generating a node definition.");
+    try {
+      const smiles = (await runtimeState.editor.save("smiles")).trim();
+      if (smiles) return smiles;
+    } catch (error) {
+      if (error.message !== "Draw or import a molecule first") throw error;
     }
 
-    return smiles;
+    throw new Error("Draw a structure before generating a node definition.");
   }
 
   async function requestDefinition(smiles) {
@@ -250,20 +234,47 @@
   }
 
   async function addDetachedPort() {
-    if (!runtimeState.marvinRef) {
-      throw new Error("Marvin editor is still loading.");
-    }
-
     setBusy(true);
 
     try {
-      const currentSmiles = await readCurrentSmiles();
-      const nextPortIndex = getNextPortIndex(currentSmiles);
-      const nextPortSmiles = `[*:${nextPortIndex}]`;
+      // Edit ReShiki's native drawing to retain the coordinates and styling of existing atoms.
+      const drawing = JSON.parse(await runtimeState.editor.save("rsk"));
+      const nextPortIndex = getNextPortIndex(drawing.atoms);
+      let maxAtomId = 0;
+      let rightmost = null;
+      for (const atom of drawing.atoms) {
+        maxAtomId = Math.max(maxAtomId, atom.id);
+        if (!rightmost || atom.position.x > rightmost.x) rightmost = atom.position;
+      }
+      const position = rightmost
+        ? { x: rightmost.x + drawing.drawing_style.bond_length_world, y: rightmost.y }
+        : { x: 0, y: 0 };
 
-      await runtimeState.marvinRef.importDocument(nextPortSmiles, APPEND_IMPORT_OPTIONS);
+      drawing.atoms.push({
+        id: maxAtomId + 1,
+        element: "*",
+        position,
+        no_implicit: true,
+        map_num: nextPortIndex,
+        map_origin: "imported",
+      });
+      // The change notification can arrive on the frame after load resolves.
+      const editor = runtimeState.editor;
+      let stopWatching;
+      let timeout;
+      const changed = new Promise((resolve) => {
+        stopWatching = editor.onChange(resolve);
+        timeout = window.setTimeout(resolve, 1000);
+      });
+      try {
+        await editor.load(JSON.stringify(drawing), "rsk");
+        await changed;
+      } finally {
+        stopWatching();
+        window.clearTimeout(timeout);
+      }
       setStatus(
-        `Added detached port ${nextPortSmiles}. Attach it to exactly one atom with a single bond before detecting.`,
+        `Added detached port [*:${nextPortIndex}]. Attach it to exactly one atom with a single bond before detecting.`,
         { success: true },
       );
     } catch (error) {
@@ -383,125 +394,44 @@
   }
 
   async function loadEditDefinition(brickId) {
-    setBusy(true);
-    setStatus(`Loading definition for ${brickId}...`);
+    const brickUrl = `${config.brickApiUrl.replace(/\/?$/, "/")}${encodeURIComponent(brickId)}`;
+    const requestOptions = { cache: "no-store", headers: { Accept: "application/json" } };
+    const [defResponse, smilesResponse] = await Promise.all([
+      fetch(brickUrl, requestOptions),
+      fetch(`${brickUrl}/smiles`, requestOptions),
+    ]);
 
-    try {
-      const brickUrl = `${config.brickApiUrl.replace(/\/?$/, "/")}${encodeURIComponent(brickId)}`;
-      const smilesUrl = `${config.brickApiUrl.replace(/\/?$/, "/")}${encodeURIComponent(brickId)}/smiles`;
-
-      const requestOptions = { cache: "no-store", headers: { Accept: "application/json" } };
-      const [defResponse, smilesResponse] = await Promise.all([
-        fetch(brickUrl, requestOptions),
-        fetch(smilesUrl, requestOptions),
-      ]);
-
-      const defBody = await defResponse.json().catch(() => ({}));
-      if (!defResponse.ok) {
-        throw new Error(defBody.error || `Failed to load definition for ${brickId}.`);
-      }
-
-      const smilesBody = await smilesResponse.json().catch(() => ({}));
-      if (!smilesResponse.ok) {
-        throw new Error(smilesBody.error || `Failed to load SMILES for ${brickId}.`);
-      }
-
-      const definition = defBody.definition || defBody;
-      const smiles = String(smilesBody.smiles || "").trim();
-
-      dom.nameInput.value = String(definition.name || DEFAULT_NAME);
-      dom.aliasInput.value = Array.isArray(definition.alias)
-        ? definition.alias.join(", ")
-        : String(definition.alias || "");
-
-      const brickType = String(definition.brick_type || "BRIDGE").toUpperCase();
-      if (BRICK_TYPE_OPTIONS.includes(brickType)) {
-        dom.brickTypeSelect.value = brickType;
-      }
-
-      if (smiles && runtimeState.marvinRef) {
-        await runtimeState.marvinRef.importDocument(smiles, { clearCanvas: true });
-        runtimeState.baseDefinition = definition;
-        renderPortConfiguration(definition);
-        syncDefinitionOutput();
-      }
-
-      setStatus(`Editing node ${brickId}: ${dom.nameInput.value}. Modify the structure or metadata, then update.`, { success: true });
-    } catch (error) {
-      setStatus(
-        error instanceof Error ? error.message : `Failed to load ${brickId} for editing.`,
-        { error: true },
-      );
-    } finally {
-      setBusy(false);
+    const defBody = await defResponse.json().catch(() => ({}));
+    if (!defResponse.ok) {
+      throw new Error(defBody.error || `Failed to load definition for ${brickId}.`);
     }
+
+    const smilesBody = await smilesResponse.json().catch(() => ({}));
+    if (!smilesResponse.ok) {
+      throw new Error(smilesBody.error || `Failed to load SMILES for ${brickId}.`);
+    }
+
+    return {
+      definition: defBody.definition || defBody,
+      smiles: String(smilesBody.smiles || "").trim(),
+    };
   }
 
-  async function initializeMarvin() {
-    setBusy(true);
-    setStatus("Loading Marvin editor.");
-    renderEmptyPortState("Loading Marvin editor.");
+  function applyEditDefinition(definition) {
+    dom.nameInput.value = String(definition.name || DEFAULT_NAME);
+    dom.aliasInput.value = Array.isArray(definition.alias)
+      ? definition.alias.join(", ")
+      : String(definition.alias || "");
 
-    try {
-      await window.BrickeneNodeWizardMarvinReady;
-      const visualizationSettings = window.marvinLocalStorage?.getPersistedSettings?.(
-        "marvinVisualizationSettings",
-        STORAGE_UID,
-      );
-      const calculationSettings = window.marvinLocalStorage?.getPersistedSettings?.(
-        "marvinCalculationSettings",
-        STORAGE_UID,
-      );
-      const editorSettings = window.marvinLocalStorage?.getPersistedSettings?.(
-        "marvinEditorSettings",
-        STORAGE_UID,
-      );
-
-      runtimeState.marvinRef = await window.marvin.createMarvin(dom.marvinHost, {
-        webServiceSettings: window.marvinDefaultSettings.getDefaultWebServiceSettings(config.marvinUrl),
-        visualizationSettings,
-        editorSettings,
-        calculationSettings: {
-          ...(calculationSettings || {}),
-          ...window.marvinDefaultSettings.getDefaultCalculationSettings(config.marvinUrl),
-        },
-        checkerSettings: {
-          ...window.marvinDefaultSettings.getDefaultCheckerSettings(config.marvinUrl),
-        },
-        nmrSettings: window.marvinDefaultSettings.getDefaultNmrSettings(config.marvinUrl),
-      });
-      runtimeState.marvinRef.on("molecule_change", handleStructureChange);
-
-      if (window.marvinLocalStorage) {
-        window.marvinLocalStorage.registerSettingPersister(
-          "marvinVisualizationSettings",
-          STORAGE_UID,
-          runtimeState.marvinRef,
-        );
-        window.marvinLocalStorage.registerSettingPersister(
-          "marvinCalculationSettings",
-          STORAGE_UID,
-          runtimeState.marvinRef,
-        );
-        window.marvinLocalStorage.registerSettingPersister(
-          "marvinEditorSettings",
-          STORAGE_UID,
-          runtimeState.marvinRef,
-        );
-        window.marvinLocalStorage.registerAutoSaver(STORAGE_UID, runtimeState.marvinRef);
-      }
-
-      renderEmptyPortState("Draw a structure, then attach each port to exactly one atom by a single bond before detecting.");
-      setStatus("Draw a structure, then attach each port to exactly one atom by a single bond before detecting.", { success: true });
-    } catch (error) {
-      renderEmptyPortState("Marvin failed to load.");
-      setStatus(
-        error instanceof Error ? error.message : "Marvin failed to load.",
-        { error: true },
-      );
-    } finally {
-      setBusy(false);
+    const brickType = String(definition.brick_type || "BRIDGE").toUpperCase();
+    if (BRICK_TYPE_OPTIONS.includes(brickType)) {
+      dom.brickTypeSelect.value = brickType;
     }
+
+    runtimeState.baseDefinition = definition;
+    renderPortConfiguration(definition);
+    syncDefinitionOutput();
+    setStatus(`Editing node ${editBrickId}: ${dom.nameInput.value}. Modify the structure or metadata, then update.`, { success: true });
   }
 
   function applyEditModeUi() {
@@ -548,10 +478,34 @@
 
   async function initializeWizard() {
     applyEditModeUi();
-    await initializeMarvin();
+    setBusy(true);
+    renderEmptyPortState("Loading ReShiki.");
 
-    if (editBrickId) {
-      await loadEditDefinition(editBrickId);
+    try {
+      const [{ mount }, existing] = await Promise.all([
+        import("./node_modules/@ameyanagi/reshiki/src/editor.js").catch((error) => {
+          throw new Error("ReShiki could not be loaded. Run npm ci --prefix brickene/frontend from the repository root.", { cause: error });
+        }),
+        editBrickId ? loadEditDefinition(editBrickId) : null,
+      ]);
+      runtimeState.editor = await mount(dom.editorHost, {
+        data: existing?.smiles || undefined,
+        format: "smiles",
+        onChange: handleStructureChange,
+      });
+
+      if (existing) {
+        applyEditDefinition(existing.definition);
+      } else {
+        const message = "Draw a structure, then attach each port to exactly one atom by a single bond before detecting.";
+        renderEmptyPortState(message);
+        setStatus(message, { success: true });
+      }
+    } catch (error) {
+      renderEmptyPortState("The structure editor is unavailable.");
+      setStatus(error instanceof Error ? error.message : String(error), { error: true });
+    } finally {
+      setBusy(false);
     }
   }
 

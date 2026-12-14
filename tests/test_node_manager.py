@@ -1,5 +1,6 @@
 """Browser tests for the Node Manager and Node Wizard."""
 
+import json
 import re
 
 import pytest
@@ -8,30 +9,24 @@ from playwright.sync_api import Page, expect
 EDITOR_PAGE = "http://127.0.0.1:8081/index.html"
 WIZARD_PAGE = "http://127.0.0.1:8081/node_wizard.html"
 BRICKS_API = "http://127.0.0.1:8765/bricks"
-MARVIN_TEST_DOUBLE = """(() => {
-  let smiles = '';
-  let onChange;
-  window.changeTestStructure = (next) => { smiles = next; onChange(); };
-  window.marvinDefaultSettings = new Proxy({}, { get: () => () => ({}) });
-  window.marvin = { createMarvin: async () => ({
-    on: (_event, handler) => { onChange = handler; },
-    importDocument: async (value, { clearCanvas } = {}) => {
-      smiles = clearCanvas === false && smiles ? `${smiles}.${value}` : value;
-    },
-    exportDocument: async () => ({ content: smiles }),
-    isEmpty: () => !smiles,
-  }) };
-})();"""
+RESHIKI_TEST_WRAPPER = """
+import { mount as mountEditor } from './editor.js?test=real';
+
+export async function mount(element, options) {
+  const editor = await mountEditor(element, options);
+  window.testStructureEditor = editor;
+  return editor;
+}
+"""
 
 
 @pytest.fixture(autouse=True)
-def mock_marvin(page: Page) -> None:
-    """Serve a test double for the external Marvin editor."""
+def expose_reshiki(page: Page) -> None:
+    """Expose the real editor's SMILES API to the browser tests."""
     page.context.route(
-        "http://127.0.0.1:8080/**",
+        "**/node_modules/@ameyanagi/reshiki/src/editor.js",
         lambda route: route.fulfill(
-            content_type="application/javascript",
-            body=MARVIN_TEST_DOUBLE if route.request.url.endswith("/marvin.js") else "",
+            content_type="text/javascript", body=RESHIKI_TEST_WRAPPER
         ),
     )
 
@@ -40,15 +35,33 @@ def test_add_port_fills_the_lowest_number_gap(page: Page) -> None:
     """Adding a port reuses the first missing positive number."""
 
     page.goto(WIZARD_PAGE, wait_until="networkidle")
-    page.wait_for_function("() => typeof window.changeTestStructure === 'function'")
-    page.evaluate("() => window.changeTestStructure('[*:1]C([*:2])([*:4])[*:5]')")
     add_port = page.locator("#wizard-add-port")
     status = page.locator("#wizard-status")
+
+    expect(status).to_contain_text("Draw a structure")
+    add_port.click()
+    expect(status).to_contain_text("Added detached port [*:1].")
+    page.evaluate(
+        "() => window.testStructureEditor.load('[*:1]C([*:2])([*:4])[*:5]', 'smiles')"
+    )
+    original = json.loads(page.evaluate("() => window.testStructureEditor.save('rsk')"))
 
     add_port.click()
     expect(status).to_contain_text("Added detached port [*:3].")
     add_port.click()
     expect(status).to_contain_text("Added detached port [*:6].")
+    updated = json.loads(page.evaluate("() => window.testStructureEditor.save('rsk')"))
+    atoms = {atom["id"]: atom for atom in updated["atoms"]}
+    assert all(atoms[atom["id"]] == atom for atom in original["atoms"])
+    assert updated["bonds"] == original["bonds"]
+    positions = {
+        (atom["position"]["x"], atom["position"]["y"]) for atom in atoms.values()
+    }
+    assert len(positions) == len(atoms)
+    port_numbers = sorted(
+        atom["map_num"] for atom in atoms.values() if atom["element"] == "*"
+    )
+    assert port_numbers == list(range(1, 7))
 
 
 def test_updating_node_from_manager_refreshes_open_canvases(page: Page) -> None:
@@ -107,7 +120,7 @@ def test_updating_node_from_manager_refreshes_open_canvases(page: Page) -> None:
         expect(wizard.locator("#wizard-status")).to_contain_text("Editing node")
         wizard.locator("#wizard-node-name").fill("Refreshed catalog node")
         wizard.locator("#wizard-node-alias").fill("fresh-catalog-alias")
-        wizard.evaluate("() => window.changeTestStructure('[*:1]C')")
+        wizard.evaluate("() => window.testStructureEditor.load('[*:1]C', 'smiles')")
         wizard.locator("#wizard-generate").click()
         expect(wizard.locator("#wizard-status")).to_contain_text("Detected 1 port")
         wizard.locator("#wizard-save").click()

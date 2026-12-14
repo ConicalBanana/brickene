@@ -1,0 +1,7 @@
+{
+  "name": "brickene-frontend",
+  "private": true,
+  "dependencies": {
+    "@ameyanagi/reshiki": "0.18.0"
+  }
+}

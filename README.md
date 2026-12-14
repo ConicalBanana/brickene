@@ -2,10 +2,12 @@
 
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/images/logo-dark.svg">
-  <img src="assets/images/logo.svg" alt="Brickene logo" width="160">
-</picture>
+<a href="assets/images/logo.svg#gh-light-mode-only">
+  <img src="assets/images/logo.svg#gh-light-mode-only" alt="Brickene logo" width="160">
+</a>
+<a href="assets/images/logo-dark.svg#gh-dark-mode-only">
+  <img src="assets/images/logo-dark.svg#gh-dark-mode-only" alt="Brickene logo" width="160">
+</a>
 
 [![Build status](https://github.com/ConicalBanana/brickene/actions/workflows/build.yml/badge.svg?branch=main&event=push)](https://github.com/ConicalBanana/brickene/actions/workflows/build.yml)
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)

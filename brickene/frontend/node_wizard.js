@@ -233,56 +233,71 @@
     return body.definition;
   }
 
-  async function addDetachedPort() {
+  async function loadDrawing(editor, drawing) {
+    // ReShiki may notify listeners on the frame after load resolves.
+    let stopWatching;
+    let timeout;
+    const changed = new Promise((resolve) => {
+      stopWatching = editor.onChange(resolve);
+      timeout = window.setTimeout(resolve, 1000);
+    });
+    try {
+      await editor.load(drawing, "rsk");
+      await changed;
+    } finally {
+      stopWatching();
+      window.clearTimeout(timeout);
+    }
+  }
+
+  async function addPortFragment() {
+    if (runtimeState.isBusy || !runtimeState.editor) return;
+    const editor = runtimeState.editor;
     setBusy(true);
 
     try {
-      // Edit ReShiki's native drawing to retain the coordinates and styling of existing atoms.
-      const drawing = JSON.parse(await runtimeState.editor.save("rsk"));
-      const nextPortIndex = getNextPortIndex(drawing.atoms);
+      // Append directly to the native drawing to keep existing atom positions.
+      const drawing = JSON.parse(await editor.save("rsk"));
+      const portIndex = getNextPortIndex(drawing.atoms);
+      const bondLength = drawing.drawing_style.bond_length_world;
       let maxAtomId = 0;
       let rightmost = null;
       for (const atom of drawing.atoms) {
         maxAtomId = Math.max(maxAtomId, atom.id);
         if (!rightmost || atom.position.x > rightmost.x) rightmost = atom.position;
       }
-      const position = rightmost
-        ? { x: rightmost.x + drawing.drawing_style.bond_length_world, y: rightmost.y }
+      const carbon = rightmost
+        ? { x: rightmost.x + bondLength, y: rightmost.y }
         : { x: 0, y: 0 };
+      const portId = maxAtomId + 1;
+      const carbonId = portId + 1;
 
       drawing.atoms.push({
-        id: maxAtomId + 1,
+        id: portId,
         element: "*",
-        position,
+        position: { x: carbon.x + bondLength, y: carbon.y },
         no_implicit: true,
-        map_num: nextPortIndex,
+        map_num: portIndex,
         map_origin: "imported",
+      }, {
+        id: carbonId,
+        element: "C",
+        position: carbon,
+        no_implicit: false,
       });
-      // The change notification can arrive on the frame after load resolves.
-      const editor = runtimeState.editor;
-      let stopWatching;
-      let timeout;
-      const changed = new Promise((resolve) => {
-        stopWatching = editor.onChange(resolve);
-        timeout = window.setTimeout(resolve, 1000);
+      drawing.bonds.push({
+        a: portId,
+        b: carbonId,
+        order: 1,
+        display: "plain",
+        color: [0, 0, 0],
+        z_order: 0,
       });
-      try {
-        await editor.load(JSON.stringify(drawing), "rsk");
-        await changed;
-      } finally {
-        stopWatching();
-        window.clearTimeout(timeout);
-      }
-      setStatus(
-        `Added detached port [*:${nextPortIndex}]. Attach it to exactly one atom with a single bond before detecting.`,
-        { success: true },
-      );
+
+      await loadDrawing(editor, JSON.stringify(drawing));
+      setStatus(`Added port fragment [*:${portIndex}]C. Connect the carbon end to your structure.`, { success: true });
     } catch (error) {
-      setStatus(
-        error instanceof Error ? error.message : "Failed to add a detached port.",
-        { error: true },
-      );
-      throw error;
+      setStatus(error instanceof Error ? error.message : "Failed to add a port fragment.", { error: true });
     } finally {
       setBusy(false);
     }
@@ -449,9 +464,7 @@
   }
 
   function bindEvents() {
-    dom.addPortButton.addEventListener("click", () => {
-      addDetachedPort().catch(() => {});
-    });
+    dom.addPortButton.addEventListener("click", addPortFragment);
 
     dom.generateButton.addEventListener("click", () => {
       generateDefinition().catch(() => {});
@@ -497,7 +510,7 @@
       if (existing) {
         applyEditDefinition(existing.definition);
       } else {
-        const message = "Draw a structure, then attach each port to exactly one atom by a single bond before detecting.";
+        const message = "Draw a structure or create a port fragment. Connect its carbon end to your structure.";
         renderEmptyPortState(message);
         setStatus(message, { success: true });
       }

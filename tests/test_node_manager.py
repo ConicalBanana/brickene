@@ -32,7 +32,7 @@ def expose_reshiki(page: Page) -> None:
 
 
 def test_add_port_fills_the_lowest_number_gap(page: Page) -> None:
-    """Adding a port reuses the first missing positive number."""
+    """Add a carbon-bonded port fragment without disturbing existing structures."""
 
     page.goto(WIZARD_PAGE, wait_until="networkidle")
     add_port = page.locator("#wizard-add-port")
@@ -40,20 +40,35 @@ def test_add_port_fills_the_lowest_number_gap(page: Page) -> None:
 
     expect(status).to_contain_text("Draw a structure")
     add_port.click()
-    expect(status).to_contain_text("Added detached port [*:1].")
+    expect(status).to_contain_text("Added port fragment [*:1]C.")
+    assert page.evaluate("() => window.testStructureEditor.save('smiles')") in {
+        "[*:1]C",
+        "C[*:1]",
+    }
     page.evaluate(
         "() => window.testStructureEditor.load('[*:1]C([*:2])([*:4])[*:5]', 'smiles')"
     )
     original = json.loads(page.evaluate("() => window.testStructureEditor.save('rsk')"))
 
     add_port.click()
-    expect(status).to_contain_text("Added detached port [*:3].")
+    expect(status).to_contain_text("Added port fragment [*:3]C.")
     add_port.click()
-    expect(status).to_contain_text("Added detached port [*:6].")
+    expect(status).to_contain_text("Added port fragment [*:6]C.")
     updated = json.loads(page.evaluate("() => window.testStructureEditor.save('rsk')"))
     atoms = {atom["id"]: atom for atom in updated["atoms"]}
     assert all(atoms[atom["id"]] == atom for atom in original["atoms"])
-    assert updated["bonds"] == original["bonds"]
+    original_ids = {atom["id"] for atom in original["atoms"]}
+    assert all(bond in updated["bonds"] for bond in original["bonds"])
+    assert len(updated["atoms"]) == len(original_ids) + 4
+    assert len(updated["bonds"]) == len(original["bonds"]) + 2
+    for port_number in (3, 6):
+        port = next(atom for atom in atoms.values() if atom["map_num"] == port_number)
+        bond = [b for b in updated["bonds"] if port["id"] in (b["a"], b["b"])]
+        assert len(bond) == 1 and bond[0]["order"] == 1
+        (carbon_id,) = {bond[0]["a"], bond[0]["b"]} - {port["id"]}
+        assert carbon_id not in original_ids
+        assert atoms[carbon_id]["element"] == "C"
+        assert not atoms[carbon_id]["no_implicit"]
     positions = {
         (atom["position"]["x"], atom["position"]["y"]) for atom in atoms.values()
     }
@@ -62,6 +77,8 @@ def test_add_port_fills_the_lowest_number_gap(page: Page) -> None:
         atom["map_num"] for atom in atoms.values() if atom["element"] == "*"
     )
     assert port_numbers == list(range(1, 7))
+    page.locator("#wizard-generate").click()
+    expect(status).to_contain_text("Detected 6 port(s)")
 
 
 def test_updating_node_from_manager_refreshes_open_canvases(page: Page) -> None:

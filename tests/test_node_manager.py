@@ -31,6 +31,33 @@ def expose_reshiki(page: Page) -> None:
     )
 
 
+def test_wizard_scrolls_to_definition_in_the_page(page: Page) -> None:
+    """The document scroll reaches the definition below the editor."""
+    page.goto(WIZARD_PAGE, wait_until="networkidle")
+    expect(page.locator("#wizard-status")).to_contain_text("Draw a structure")
+
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+
+    expect(page.locator("#wizard-json-output")).to_be_in_viewport(ratio=1)
+
+
+def test_wizard_panels_are_side_by_side_at_1920px(page: Page) -> None:
+    """The editor and configuration fit in the same row on a wide screen."""
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    page.goto(WIZARD_PAGE, wait_until="networkidle")
+    expect(page.locator("#wizard-status")).to_contain_text("Draw a structure")
+
+    editor = page.get_by_role("region", name="Chemical editor panel").bounding_box()
+    config = page.get_by_role(
+        "complementary", name="Node configuration panel"
+    ).bounding_box()
+
+    assert editor is not None and config is not None
+    assert editor["y"] == pytest.approx(config["y"])
+    assert editor["x"] + editor["width"] < config["x"]
+    assert config["x"] + config["width"] <= 1920
+
+
 def test_add_port_fills_the_lowest_number_gap(page: Page) -> None:
     """Add a carbon-bonded port fragment without disturbing existing structures."""
 

@@ -3,14 +3,14 @@
     linear-gradient(225deg, rgba(0, 0, 0, 0.04), transparent 42%);
 }
 
-html,
-body.node-wizard-page {
-  min-width: 0;
+html {
   overflow: auto;
 }
 
 body.node-wizard-page {
+  height: auto;
   min-height: 100vh;
+  overflow: visible;
   background:
     radial-gradient(circle at top left, rgba(0, 0, 0, 0.05), transparent 28%),
     var(--wizard-bg-wash),
@@ -156,7 +156,7 @@ body.node-wizard-page {
 
 .node-wizard-port-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 140px 170px;
+  grid-template-columns: minmax(0, 1fr) 140px;
   gap: 0.65rem;
   align-items: end;
   padding: 0.75rem;
